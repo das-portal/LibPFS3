@@ -1,0 +1,2 @@
+Tests: checker-regression
+Depends: @, python3

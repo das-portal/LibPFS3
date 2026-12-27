@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+
+PFS3CHECK=/usr/bin/pfs3check python3 tests/test_checker.py

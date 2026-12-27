@@ -1,0 +1,16 @@
+Source: pfs3check
+Section: admin
+Priority: optional
+Maintainer: FUSEpfs3 contributors <fusepfs3@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/
+
+Package: pfs3check
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: read-only structural checker for Amiga PFS3 images
+ pfs3check independently checks PFS3 metadata, anodes, directories, file
+ extents, allocation bitmaps, free counters, and reserved-block reachability.
+ It never opens an image writable and does not link the libPFS3 writer.

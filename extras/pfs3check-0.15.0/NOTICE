@@ -1,0 +1,12 @@
+This independent checker was developed by studying the PFS3-AIO 3.1 source
+and the qualified libPFS3 0.14.0 implementation. It does not link libPFS3 or
+reuse libPFS3's writer-side verifier.
+
+The supplied PFS3 source is Copyright (c) 2011, Michiel Pelt and is distributed
+under the four-clause BSD-style licence reproduced in LICENSE-PFS3-ORIGINAL.
+
+This product includes software developed by Michiel Pelt.
+
+The checker's PFS3 constants, structure layouts and traversal behaviour are
+derived from that source. Retain the licence and acknowledgement when
+redistributing this checker or derived work.

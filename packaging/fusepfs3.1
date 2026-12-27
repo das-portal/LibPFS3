@@ -1,0 +1,83 @@
+.TH FUSEPFS3 1 "December 2026" "FUSEpfs3 0.15.0-rc2" "User Commands"
+.SH NAME
+fusepfs3 \- mount an Amiga PFS3 HDF through FUSE 3
+.SH SYNOPSIS
+.B fusepfs3
+.BR --probe " IMAGE"
+.br
+.B fusepfs3
+.RI [ OPTIONS ] " IMAGE MOUNTPOINT"
+.SH DESCRIPTION
+.B FUSEpfs3
+uses libPFS3 to expose a raw PFS image or a PFS1/PFS2 partition in an
+RDB-partitioned HDF as a Linux directory. Mounts are read-only by default.
+.SH OPTIONS
+.TP
+.B --probe IMAGE
+List supported PFS partitions in an image.
+.TP
+.B --read-only
+Mount read-only. This is the default.
+.TP
+.B --read-write
+Enable writes. A verified backup is required unless --no-backup is given.
+.TP
+.B --partition N
+Select RDB partition index N.
+.TP
+.B --backup-dir DIR
+Before mounting writable, copy the complete image into DIR, flush it and
+verify it byte-for-byte.
+.TP
+.B --no-backup
+Skip backup creation. Use only when IMAGE is itself a disposable test copy.
+.TP
+.B --help
+Display command help.
+.TP
+.B --version
+Display the version.
+.SH EXAMPLES
+.PP
+Probe an HDF:
+.PP
+.nf
+fusepfs3 --probe Workbench.hdf
+.fi
+.PP
+Mount partition 1 read-only:
+.PP
+.nf
+fusepfs3 --partition 1 Workbench.hdf "$HOME/mnt/workbench"
+.fi
+.PP
+Mount a copy writable after creating a verified backup:
+.PP
+.nf
+fusepfs3 --read-write --partition 1 --backup-dir "$HOME/HDF-backups" \
+  Workbench-copy.hdf "$HOME/mnt/workbench"
+.fi
+.SH UNMOUNTING
+.nf
+fusermount3 -u "$HOME/mnt/workbench"
+.fi
+.SH SAFETY
+Never permit an emulator and FUSEpfs3 to write the same image concurrently.
+Do not use the writable mode first on the sole copy of an important HDF.
+PFS3 large-file mode is unsupported.
+.SH EXTENDED ATTRIBUTES
+Amiga comments are exposed as
+.B user.amiga.comment
+and the protection byte as
+.BR user.amiga.protection .
+.SH LICENCE
+This product includes software developed by Michiel Pelt. See the package
+copyright and NOTICE files.
+
+.SH RECOVERY
+A nonempty IMAGE.pfs3-undo journal must not be deleted. Stop all users of the
+image and run pfs3rw recover IMAGE on the original file. Do not move the image
+or boot it in an emulator while recovery is pending. Empty sidecars are normal.
+.SH STATUS
+Experimental release candidate. See the packaged test report; no physical
+power-loss or target FUSE mount qualification is implied.

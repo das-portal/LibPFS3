@@ -1,0 +1,33 @@
+#!/bin/sh
+# Packages only a genuinely built executable; no test shim is ever installed.
+set -eu
+umask 022
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+make fusepfs3 pfs3tool pfs3rw
+command -v dpkg-shlibdeps >/dev/null
+command -v dpkg-deb >/dev/null
+mkdir -p dist
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/fusepfs3-package-XXXXXX")
+trap 'rm -rf "$STAGE"' EXIT HUP INT TERM
+chmod 0755 "$STAGE"
+make install-runtime DESTDIR="$STAGE"
+DEPS=$(dpkg-shlibdeps -O -e./fusepfs3 -e./pfs3tool -e./pfs3rw | sed -n 's/^shlibs:Depends=//p')
+[ -n "$DEPS" ] || { echo 'Cannot determine runtime dependencies' >&2; exit 1; }
+ARCH=$(dpkg --print-architecture)
+mkdir -p "$STAGE/DEBIAN"
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: fusepfs3
+Version: 0.15.0~rc2-1
+Architecture: $ARCH
+Maintainer: libPFS3 contributors <libpfs3@users.noreply.github.com>
+Section: utils
+Priority: optional
+Depends: $DEPS, fuse3
+Description: experimental PFS3 image mount with transactional safety fixes
+ Read-only by default. Writable access is a release candidate for disposable
+ or backed-up images. Includes pfs3tool and pfs3rw with explicit recovery.
+EOF
+OUT="dist/fusepfs3_0.15.0~rc2-1_${ARCH}.deb"
+dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
+printf 'Built locally: %s\n' "$OUT"

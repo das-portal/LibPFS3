@@ -1,0 +1,19 @@
+Source: fusepfs3
+Section: utils
+Priority: optional
+Maintainer: libPFS3 contributors <libpfs3@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), libfuse3-dev (>= 3.14), pkgconf, python3
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: fusepfs3
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, fuse3
+Description: mount Amiga PFS3 HDF images through FUSE 3
+ FUSEpfs3 uses libPFS3 to mount raw PFS images and PFS1/PFS2 partitions in
+ RDB-partitioned Amiga HDF images as ordinary Linux directories.
+ .
+ Mounts are read-only by default. Writable mounts require an explicit option
+ and a verified image backup unless the user identifies the image as a
+ disposable test copy. The package also includes inspection, extraction,
+ verification and guarded direct-write utilities.

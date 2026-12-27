@@ -1,0 +1,10 @@
+This proof of concept was developed by studying the PFS3-AIO 3.1 source.
+
+The supplied PFS3 source is Copyright (c) 2011, Michiel Pelt and is distributed
+under the four-clause BSD-style licence reproduced in LICENSE-PFS3-ORIGINAL.
+
+This product includes software developed by Michiel Pelt.
+
+The prototype's PFS3 constants, structure layouts and traversal behaviour are
+derived from that source. Retain the licence and acknowledgement when
+redistributing this prototype or derived work.

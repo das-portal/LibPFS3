@@ -1,0 +1,51 @@
+# libPFS3 and FUSEpfs3 0.15.0-rc2
+
+This product includes software developed by Michiel Pelt.
+
+## History and scope
+
+The 0.14 audit found in-place write failures, lost edits between open
+handles, stale paths after renaming open files and directories, rejected
+replacement renames and inconsistent locking. RC1 introduced a shared
+object per anode, coordinated image locks and a recoverable undo journal.
+RC2 retains these protections while allowing files larger than 128 MiB.
+
+The Linux driver and embedded library are the storage component of AmiOS.
+DOpen, desktop presentation, the 68K launcher and the Amiberry bridge
+are separate projects. Do not mount an HDF while an emulator has it open.
+Keep the image and any nonempty .pfs3-undo sidecar together. Read
+[the ownership and recovery instructions](docs/TRANSACTIONS.md) before use.
+
+## RC2 evidence
+
+On Debian 13 amd64, using disposable synthetic images:
+
+| Check | Result |
+| --- | --- |
+| Library regression | 2,000 seeded operations passed |
+| Original FUSE callback groups | 16 passed including 160 threaded writes |
+| Lock and identity groups | 6 passed |
+| Fault injection with separate pfs3check | 1,014 passed, 846 original and 168 committed outcomes, 142 automatic recoveries |
+| 512 MiB FUSE callbacks | Fragmented allocation, 64 unaligned edits, injected write failure, full byte comparison after reopen, shrink and zero-filled gap passed |
+| CLI replacement | 256 MiB random input matched streamed cat output and the image verified |
+| Driver | Compiled with upstream libfuse 3.17.2 headers and matching runtime, version and RDB probe passed |
+
+The callback suite uses a test shim. Local kernel mounting was skipped because
+/dev/fuse was unavailable. The separate mounted CI job requires a live mount
+and checks a 144 MiB write after read-only remount. Debian build jobs create
+candidate packages independently. Check the jobs for the exact commit
+before using their artifacts. Running ./build-and-test.sh locally generates
+a diagnostic ZIP without using any pre-existing HDF.
+
+## Before stable
+
+1. Pass the kernel mount suite and Debian amd64 and arm64 package checks.
+2. On disposable populated raw and RDB copies, record a baseline tree and
+   checksums. Write files from Linux, unmount, and check the files and original
+   tree with the Amiga handler. Write back under AmigaOS, shut down cleanly,
+   then verify under Linux. Include fragmented and nearly full images.
+3. Repeat mounted operations overnight. Interrupt the driver during writes
+   on a scratch copy, recover with pfs3rw recover, verify and compare committed
+   content. Synthetic fault injection does not simulate every storage failure.
+4. Keep read-only as default. No qualification for PFS large-file extensions,
+   unsupported link types, concurrent emulator use or physical power loss.

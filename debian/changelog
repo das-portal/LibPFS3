@@ -1,0 +1,22 @@
+fusepfs3 (0.15.0~rc2-1) trixie; urgency=medium
+
+  * Add transactional range I/O and large-file regression tests.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Sun, 27 Dec 2026 12:00:00 +0000
+
+fusepfs3 (0.15.0~rc1-1) trixie; urgency=medium
+
+  * Add transactional undo/recovery, shared open objects and replacement rename.
+  * Enforce library-level image locking; add regression and diagnostic tools.
+  * Experimental release candidate; see the test report for qualification limits.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Sat, 03 Oct 2026 17:00:00 +0100
+
+fusepfs3 (0.14.0-1) trixie; urgency=medium
+
+  * Initial standalone release of libPFS3 and FUSEpfs3.
+  * Default mounts to read-only and require explicit writable mode.
+  * Require a verified backup for writes unless --no-backup is explicit.
+  * Include the libPFS3 qualification suite and recorded test results.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Tue, 04 Aug 2026 15:00:00 +0100

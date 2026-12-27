@@ -1,0 +1,1 @@
+extend-diff-ignore = "(^|/)(build|dist|package-root|__pycache__)(/|$)"

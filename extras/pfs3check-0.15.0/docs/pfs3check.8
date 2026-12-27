@@ -1,0 +1,66 @@
+.TH PFS3CHECK 8 "4 August 2026" "pfs3check 0.15.0" "System Administration"
+.SH NAME
+pfs3check \- check an Amiga PFS3 filesystem image without modifying it
+.SH SYNOPSIS
+.B pfs3check
+.RI [ options ]
+.I IMAGE
+.SH DESCRIPTION
+.B pfs3check
+independently checks PFS3 metadata, anodes, directory trees, file extents,
+allocation bitmaps, free counters, and reserved-block reachability.
+It opens only regular files and never opens an image writable.
+.PP
+By default every referenced file-data block is read. This verifies that the
+complete allocated data can be fetched but does not provide content checksums,
+because PFS3 does not store a checksum for ordinary file data.
+.SH OPTIONS
+.TP
+.BI "--partition " N
+Select the 1-based RDB partition number.
+.TP
+.BI "--partition-name " NAME
+Select an RDB partition by its device name.
+.TP
+.B --raw
+Treat the image as a raw PFS3 partition.
+.TP
+.BI "--offset " BYTES
+Use a raw partition beginning at this byte offset. Decimal and 0x-prefixed
+values are accepted.
+.TP
+.BI "--block-size " BYTES
+Specify the filesystem block size instead of detecting it.
+.TP
+.B --metadata-only
+Skip reads of referenced file-data blocks. Metadata and allocation checks are
+still performed.
+.TP
+.B --verbose
+Print progress details.
+.TP
+.B --help
+Display usage information.
+.TP
+.B --version
+Display the program version.
+.SH EXIT STATUS
+.TP
+.B 0
+Clean within the supported pfs3check 0.15.0 profile.
+.TP
+.B 1
+A definite structural or allocation inconsistency was found.
+.TP
+.B 2
+Invalid invocation, inaccessible input, or unsupported filesystem feature.
+.SH LIMITATIONS
+Version 0.15.0 does not issue a clean verdict for DELDIR, SUPERDELDIR, soft
+links, unknown modes, or unknown object types. It detects but never repairs.
+A clean result is not a substitute for an independent backup.
+.SH FILES
+.TP
+.I /usr/share/doc/pfs3check/README.md
+Full support matrix and examples.
+.SH SEE ALSO
+.BR fsck (8)
