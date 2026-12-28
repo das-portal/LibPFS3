@@ -1,6 +1,7 @@
 #ifndef PFS3_INTERNAL_H
 #define PFS3_INTERNAL_H
 #include "pfs3.h"
+char *pfs3_object_start(const struct pfs3_volume *, char *, struct pfs3_error *);
 /* Private I/O/transaction interface. No application may bypass this layer. */
 bool pfs3_storage_open(struct pfs3_image *, const char *, bool, struct pfs3_error *);
 void pfs3_storage_close(struct pfs3_image *);

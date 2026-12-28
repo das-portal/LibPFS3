@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define PFS3_LINUX_VERSION "0.15.0-rc2"
+#define PFS3_LINUX_VERSION "0.15.0-rc3"
 
 #define PFS3_MAX_PARTITIONS 128
 #define PFS3_MAX_NAME 108

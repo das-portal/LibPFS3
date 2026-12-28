@@ -1,11 +1,18 @@
-# libPFS3 / FUSEpfs3 0.15.0-rc2
+# libPFS3 / FUSEpfs3 0.15.0-rc3
 
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
 
 ## Release status
 
-**Experimental RC2.** The new range API supports incremental writes beyond
+**Experimental RC3. Stop using RC2 for writes.** A Linux name containing a
+colon could silently truncate or overwrite a different file. Structural
+checks can miss this. Compare affected files against known-good backups.
+Unmount before upgrading and restart any applications with embedded copies.
+RC3 rejects colon-containing FUSE names with EINVAL. Use slash paths in
+the CLI. The core also accepts an initial colon or a matching volume qualifier.
+
+RC2 test history follows.  The new range API supports incremental writes beyond
 128 MiB. A synthetic 512 MiB file passed the callback test on Debian 13 amd64.
 A production driver build and partition probe passed locally. The Linux CI
 mount job passed a 144 MiB copy and checksum after remount. See
@@ -47,13 +54,13 @@ runs the new callback/transaction/locking regressions, and attempts a real mount
 using only a newly-created synthetic test image. It then builds a Debian package
 in `dist/`, using the machine's actual shared-library dependencies. It does NOT
 install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.15.0-rc2-*.zip` is produced even on a failure. A missing FUSE
+A `diagnostics-0.15.0-rc3-*.zip` is produced even on a failure. A missing FUSE
 kernel device is explicitly reported as SKIP, never as a passing mount test.
 
 After a successful mounted test, installation is a separate deliberate step:
 
 ```sh
-sudo apt install ./dist/fusepfs3_0.15.0~rc2-1_amd64.deb
+sudo apt install ./dist/fusepfs3_0.15.0~rc3-1_amd64.deb
 ```
 
 Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM
@@ -61,7 +68,7 @@ binary is included. The source-only/library tests do not require FUSE headers:
 
 ```sh
 make core
-make test-core safety-test
+make test-core safety-test large-test
 ```
 
 `tests/shim` is for callback tests only. Never add it to production include paths.

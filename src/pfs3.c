@@ -956,6 +956,23 @@ static int lookup_callback(const struct pfs3_dir_entry *entry, void *userdata)
     return 0;
 }
 
+/* Only an initial, matching Amiga volume qualifier can be discarded.
+ * A colon within a slash path must never redirect an operation to root. */
+char *pfs3_object_start(const struct pfs3_volume *v, char *path,
+                        struct pfs3_error *error)
+{
+    char *colon = strchr(path, ':');
+    if (!colon) return path;
+    size_t n = (size_t)(colon - path);
+    if (memchr(path, '/', n) || strchr(colon + 1, ':') ||
+        (n && (strlen(v->root.volume_name) != n ||
+               strncasecmp(path, v->root.volume_name, n)))) {
+        set_error(error, "invalid colon or foreign volume in object path");
+        return NULL;
+    }
+    return colon + 1;
+}
+
 bool pfs3_lookup_path(struct pfs3_volume *volume,
                       const char *path,
                       struct pfs3_dir_entry *entry,
@@ -981,12 +998,8 @@ bool pfs3_lookup_path(struct pfs3_volume *volume,
         return false;
     }
     snprintf(copy, sizeof(copy), "%s", path);
-    cursor = strchr(copy, ':');
-    if (cursor) {
-        cursor++;
-    } else {
-        cursor = copy;
-    }
+    cursor = pfs3_object_start(volume, copy, error);
+    if (!cursor) return false;
     while (*cursor == '/') cursor++;
 
     while (*cursor) {

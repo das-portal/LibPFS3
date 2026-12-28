@@ -1,3 +1,10 @@
+fusepfs3 (0.15.0~rc3-1) trixie; urgency=high
+
+  * Reject colon-bearing FUSE paths before lookup and mutation.
+  * Validate Amiga volume qualifiers in both core path parsers.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Mon, 28 Dec 2026 00:00:00 +0000
+
 fusepfs3 (0.15.0~rc2-1) trixie; urgency=medium
 
   * Add transactional range I/O and large-file regression tests.

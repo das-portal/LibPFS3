@@ -103,9 +103,17 @@ static time_t amiga_time(const struct pfs3_dir_entry *entry)
     return (time_t)value;
 }
 
+/* FUSE supplies Linux paths, never Amiga volume qualifiers. Handle-only
+ * callbacks can legitimately have no path (nullpath_ok). */
+static bool invalid_linux_path(const char *path)
+{
+    return path && (path[0] != '/' || strchr(path, ':') != NULL);
+}
+
 static int lookup_locked(struct fusepfs3 *fs, const char *path,
                          struct pfs3_dir_entry *entry, bool *is_root)
 {
+    if (invalid_linux_path(path)) return -EINVAL;
     struct pfs3_error error = {{0}};
     if (!path) return -ENOENT;
     if (fs->image.poisoned) return -EIO;
@@ -419,6 +427,7 @@ static int fs_truncate(const char *path, off_t size, struct fuse_file_info *fi)
 }
 static int fs_mkdir(const char *path, mode_t mode)
 {
+    if (invalid_linux_path(path)) return -EINVAL;
     struct fusepfs3 *fs = fs_state();
     struct pfs3_error error = {{0}};
     int rc;
@@ -459,6 +468,7 @@ static bool path_under(const char *path, const char *parent)
 }
 static int fs_rename(const char *from, const char *to, unsigned int flags)
 {
+    if (invalid_linux_path(from) || invalid_linux_path(to)) return -EINVAL;
     struct fusepfs3 *fs = fs_state();
     struct pfs3_error error = {{0}};
     struct pfs3_dir_entry source, destination;
@@ -594,6 +604,7 @@ static int fs_listxattr(const char *path, char *list, size_t size)
 static int fs_setxattr(const char *path, const char *name, const char *value,
                        size_t size, int flags)
 {
+    if (invalid_linux_path(path)) return -EINVAL;
     struct fusepfs3 *fs = fs_state();
     struct pfs3_error error = {{0}};
     char comment[256];
@@ -820,7 +831,7 @@ static int probe_image(const char *path)
 static void usage(FILE *stream, const char *program)
 {
     fprintf(stream,
-        "FUSEpfs3 0.15.0-rc2 (libPFS3 0.15.0-rc2)\n"
+        "FUSEpfs3 0.15.0-rc3 (libPFS3 0.15.0-rc3)\n"
         "Usage:\n"
         "  %s --probe IMAGE\n"
         "  %s [OPTIONS] IMAGE MOUNTPOINT\n"
@@ -866,7 +877,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--read-write") == 0) fs.read_only = false;
         else if (strcmp(argv[i], "--help") == 0) { usage(stdout, argv[0]); return 0; }
         else if (strcmp(argv[i], "--version") == 0) {
-            puts("FUSEpfs3 0.15.0-rc2 (libPFS3 0.15.0-rc2)"); return 0;
+            puts("FUSEpfs3 0.15.0-rc3 (libPFS3 0.15.0-rc3)"); return 0;
         }
         else if (argv[i][0] != '-' && image == NULL) image = argv[i];
         else if (argv[i][0] != '-' && mountpoint == NULL) mountpoint = argv[i];

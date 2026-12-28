@@ -1,3 +1,20 @@
+# 0.15.0-rc3 — pathname data-loss fix
+
+Avoid writable use of RC2. Opening `/dir/foreign:victim` with truncation
+could overwrite `/victim`. Both structural checkers passed on the damaged
+test image. This was a valid filesystem update to the wrong object, so undo
+recovery cannot restore the original. Compare with independent backups.
+
+FUSE now rejects colon-bearing Linux names, including rename endpoints,
+directory creation and extended attribute updates. The C API recognises
+only a leading colon or a matching initial volume name as a qualifier.
+Do not strip invalid characters and retry automatically.
+
+New callback and mounted tests assert rejection and compare sentinel data.
+Run `make test-core safety-test large-test` without libfuse development files.
+Run `./build-and-test.sh` for full local testing with FUSE. Use new disposable
+images. Preserve all independent RC2 evidence.
+
 # libPFS3 and FUSEpfs3 0.15.0-rc2
 
 This product includes software developed by Michiel Pelt.

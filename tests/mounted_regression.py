@@ -38,6 +38,27 @@ def main():
         else: raise RuntimeError('mount startup timed out')
         # A mounted instance holds the very same lock that direct tools honour.
         run(ROOT/'pfs3rw','recover',image,ok=False)
+        (mount/'nested').mkdir()
+        victim=mount/'victim'
+        victim.write_bytes(b'original')
+        bad=mount/'nested'/'foreign:victim'
+        def reject(action):
+            try:
+                action()
+            except OSError as error:
+                if error.errno != errno.EINVAL: raise
+            else:
+                raise AssertionError("invalid colon path accepted")
+            assert victim.read_bytes()==b'original'
+        reject(lambda: bad.write_bytes(b'changed'))
+        reject(lambda: os.truncate(bad,0))
+        reject(lambda: os.replace(bad,mount/'movedbad'))
+        reject(lambda: os.replace(victim,bad))
+        reject(lambda: bad.unlink())
+        reject(lambda: (mount/'MOUNTTEST:victim').read_bytes())
+        reject(lambda: (mount/'nested'/'x:newdir').mkdir())
+        assert not (mount/'newdir').exists()
+        print('PASS mounted colon rejection and root payload preservation')
         f=mount/'shared';f.write_bytes(b'AAAA')
         a=os.open(f,os.O_RDWR);b=os.open(f,os.O_RDWR)
         try:
@@ -101,6 +122,7 @@ def main():
         else: raise RuntimeError('read-only remount timed out')
         with (mount/'large').open('rb') as f:
             assert hashlib.file_digest(f,'sha256').digest()==expected.digest()
+        assert victim.read_bytes()==b'original'
         print('PASS 144 MiB copy and read-only remount SHA-256')
         run('fusermount3','-u',mount)
         process.wait(timeout=20)

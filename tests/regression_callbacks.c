@@ -68,6 +68,34 @@ int main(void)
     CHECK(config.nullpath_ok && config.hard_remove && config.direct_io);
     note("explicit cache/handle configuration");
 
+    CHECK(fs_mkdir("/dir",0755)==0);
+    seed("/victim","original");
+    seed("/source","source");
+    const char *bad="/dir/foreign:victim";
+    struct fuse_file_info truncating={.flags=O_WRONLY|O_TRUNC};
+    CHECK(fs_open(bad,&truncating)==-EINVAL && !truncating.fh);
+    CHECK(fs_create(bad,0644,&truncating)==-EINVAL && !truncating.fh);
+    CHECK(fs_getattr("/CALLBACKS:victim",&st,NULL)==-EINVAL);
+    CHECK(fs_truncate(bad,0,NULL)==-EINVAL);
+    CHECK(fs_rename(bad,"/target",0)==-EINVAL);
+    CHECK(fs_rename("/source",bad,0)==-EINVAL);
+    CHECK(fs_mkdir("/dir/:newdir",0755)==-EINVAL);
+    CHECK(fs_chmod(bad,0,NULL)==-EINVAL);
+    CHECK(fs_setxattr(bad,"user.amiga.comment","oops",4,0)==-EINVAL);
+    CHECK(fs_unlink(bad)==-EINVAL);
+    CHECK(fs_rmdir("/x:dir")==-EINVAL);
+    struct pfs3_dir_entry entry;
+    bool root=false;
+    CHECK(!pfs3_lookup_path(&fs.volume,bad,&entry,&root,&error));
+    CHECK(!pfs3_truncate_file(&fs.volume,bad,0,&error));
+    CHECK(!pfs3_write_file(&fs.volume,"dir/x:victim","oops",4,true,&error));
+    CHECK(!pfs3_remove_object(&fs.volume,"other:victim",false,&error));
+    CHECK(!pfs3_remove_object(&fs.volume,"CALLBACKS::victim",false,&error));
+    disk("callbacks:victim","original");disk(":victim","original");
+    disk("/victim","original");disk("/source","source");missing("/newdir");
+    CHECK(!fs_unlink("/victim") && !fs_unlink("/source") && !fs_rmdir("/dir"));
+    note("colon paths rejected without changing root files or metadata");
+
     seed("/file","AAAA");CHECK(fs_open("/file",&a)==0);CHECK(fs_open("/FILE",&b)==0);
     CHECK(handle_of(&a)->node==handle_of(&b)->node);
     CHECK(fs_write(NULL,"X",1,0,&a)==1);CHECK(fs_write(NULL,"Y",1,1,&b)==1);

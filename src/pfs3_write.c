@@ -1526,7 +1526,7 @@ static bool directory_record_fits(const struct pfs3_volume *volume,
     return true;
 }
 
-static bool split_parent(const char *path, char parent[PFS3_MAX_PATH],
+static bool split_parent(const struct pfs3_volume *volume, const char *path, char parent[PFS3_MAX_PATH],
                          char name[PFS3_MAX_NAME + 1u],
                          struct pfs3_error *error)
 {
@@ -1541,8 +1541,8 @@ static bool split_parent(const char *path, char parent[PFS3_MAX_PATH],
         return false;
     }
     memcpy(copy, path, strlen(path) + 1u);
-    start = strchr(copy, ':');
-    start = start ? start + 1 : copy;
+    start = pfs3_object_start(volume, copy, error);
+    if (!start) return false;
     while (*start == '/') start++;
     length = strlen(start);
     while (length && start[length - 1u] == '/') start[--length] = '\0';
@@ -1602,7 +1602,7 @@ static bool locate_record(struct pfs3_volume *volume, const char *path,
 {
     char parent[PFS3_MAX_PATH];
     uint32_t parent_anode;
-    if (!split_parent(path, parent, base, error) ||
+    if (!split_parent(volume, path, parent, base, error) ||
         !resolve_directory_anode(volume, parent, &parent_anode, error) ||
         !directory_load(volume, parent_anode, parent_directory, error)) return false;
     *index = directory_find(parent_directory, base);
@@ -1733,7 +1733,7 @@ static bool pfs3_write_file_impl(struct pfs3_volume *volume, const char *path,
         if (!error->message[0]) werror(error, "unsupported file write request");
         return false;
     }
-    if (!split_parent(path, parent, name, error) ||
+    if (!split_parent(volume, path, parent, name, error) ||
         !resolve_directory_anode(volume, parent, &parent_anode, error) ||
         !directory_load(volume, parent_anode, &directory, error)) return false;
     index = directory_find(&directory, name);
@@ -1953,7 +1953,7 @@ static bool pfs3_make_directory_impl(struct pfs3_volume *volume, const char *pat
     struct pfs3_error ignored = {{0}};
 
     if (!require_writable(volume, error) ||
-        !split_parent(path, parent, name, error) ||
+        !split_parent(volume, path, parent, name, error) ||
         !resolve_directory_anode(volume, parent, &parent_anode, error) ||
         !directory_load(volume, parent_anode, &parent_directory, error)) return false;
     if (directory_find(&parent_directory, name) >= 0) {
@@ -2104,7 +2104,7 @@ static bool pfs3_rename_object_impl(struct pfs3_volume *volume, const char *old_
 
     if (!require_writable(volume, error) ||
         !locate_record(volume, old_path, &source, &source_index, old_name, error) ||
-        !split_parent(new_path, new_parent, new_name, error) ||
+        !split_parent(volume, new_path, new_parent, new_name, error) ||
         !resolve_directory_anode(volume, new_parent, &destination_anode, error)) goto fail;
     record = source.records[source_index];
     if (pfs3_type_is_directory(record.type) &&
@@ -2663,7 +2663,7 @@ static bool pfs3_rename_replace_impl(struct pfs3_volume *v, const char *from,
     bool ok = false;
     if (!require_writable(v, error) ||
         !locate_record(v, from, &src, &si, old_name, error) ||
-        !split_parent(to, parent, new_name, error) ||
+        !split_parent(v, to, parent, new_name, error) ||
         !resolve_directory_anode(v, parent, &parent_anode, error) ||
         !directory_load(v, parent_anode, &dst, error)) goto done;
     if (pfs3_type_is_directory(src.records[si].type) &&
