@@ -15,19 +15,25 @@ make install-runtime DESTDIR="$STAGE"
 DEPS=$(dpkg-shlibdeps -O -e./fusepfs3 -e./pfs3tool -e./pfs3rw | sed -n 's/^shlibs:Depends=//p')
 [ -n "$DEPS" ] || { echo 'Cannot determine runtime dependencies' >&2; exit 1; }
 ARCH=$(dpkg --print-architecture)
+. /etc/os-release
+case "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" in
+    noble) GUI_DEPS="python3-pyqt5, python3-pyqt5.qtsvg"; SUFFIX="+ubuntu24.04" ;;
+    *) GUI_DEPS="python3-pyside6.qtwidgets, python3-pyside6.qtsvg, qt6-qpa-plugins, qt6-svg-plugins"; SUFFIX="" ;;
+esac
+VERSION="0.17.0~dev3-1${SUFFIX}"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: fusepfs3
-Version: 0.17.0~dev3-1
+Version: $VERSION
 Architecture: $ARCH
 Maintainer: libPFS3 contributors <libpfs3@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: $DEPS, fuse3, python3, python3-pyside6.qtwidgets, python3-pyside6.qtsvg, qt6-qpa-plugins, qt6-svg-plugins
+Depends: $DEPS, fuse3, python3, $GUI_DEPS
 Description: AmiDisk Toolbox and experimental PFS3 image driver
  Read-only by default. Writable access is experimental for disposable
  or backed-up images. Includes pfs3tool and pfs3rw with explicit recovery.
 EOF
-OUT="dist/fusepfs3_0.17.0~dev3-1_${ARCH}.deb"
+OUT="dist/fusepfs3_${VERSION}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 printf 'Built locally: %s\n' "$OUT"
