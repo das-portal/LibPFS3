@@ -1436,7 +1436,9 @@ static bool scan_data_bitmap(struct checker *c)
         uint64_t bit_limit = c->data_blocks - first_bit < bits_per
                            ? c->data_blocks - first_bit : bits_per;
         uint64_t local;
-        if (root_offset + 4u > 116u) {
+        /* Super-index volumes move anode indexes into EX/SB, freeing
+         * all 104 slots in the root for bitmap indexes. */
+        if (root_offset + 4u > ((c->mode & MODE_SUPERINDEX) ? 512u : 116u)) {
             errorf(c, "data bitmap needs more root index pointers than PFS3 provides");
             goto fail;
         }

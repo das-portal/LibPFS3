@@ -733,12 +733,12 @@ static bool bitmap_block_location(struct pfs3_volume *volume, uint32_t sequence,
     uint32_t bitmap_index_block;
     bool ok = false;
 
-    if (root_offset + 4u > 512u || root_offset + 4u > root_bytes) {
+    if (root_offset + 4u > (volume->super_index ? 512u : 116u) || root_offset + 4u > root_bytes) {
         werror(error, "bitmap index sequence %" PRIu32 " exceeds root capacity",
                index_sequence);
         return false;
     }
-    root = malloc(root_bytes);
+    root = malloc(512u);
     index_block = malloc(volume->reserved_block_size);
     if (!root || !index_block) {
         free(root);
@@ -746,7 +746,9 @@ static bool bitmap_block_location(struct pfs3_volume *volume, uint32_t sequence,
         werror(error, "out of memory resolving bitmap block");
         return false;
     }
-    if (!root_cluster_io(volume, root, false, error)) goto out;
+    /* Only the first sector contains bitmap index pointers. */
+    if (!volume_io(volume, (uint64_t)ROOT_BLOCK_NUMBER * volume->fs_block_size,
+                   root, 512u, false, error)) goto out;
     bitmap_index_block = rd32(root + root_offset);
     if (!bitmap_index_block ||
         !reserved_io(volume, bitmap_index_block, index_block, false, error) ||

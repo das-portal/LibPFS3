@@ -77,3 +77,43 @@ with tempfile.TemporaryDirectory() as d:
             assert len(code)<=len(payload)+491
         assert code[:len(payload)]==payload
 print('PASS raw, 4 GiB, metadata corruption, no overwrite, handler and RDB checks')
+
+# Exercise the last bitmap indexes without physically allocating 63 GiB.
+with tempfile.TemporaryDirectory() as d:
+    whd = Path(d)/'WHDLoad.hdf'
+    rejected(whd, [('TooLarge',65536,False)])
+    rejected(whd, [('Hardware',8192,False)], hardware=True, handler=__file__)
+    hdf.create(whd, [('WHDLoad',65535,False)], first_device=1)
+    assert whd.stat().st_size == 64*(1<<30)
+    assert hdf.run(hdf.BIN/'fusepfs3','--probe',whd).startswith('1\tDH1\t')
+    with whd.open('r+b') as f:
+        disk = struct.unpack('>128I',f.read(512))
+        part = struct.unpack('>128I',f.read(512))
+        assert disk[16:19]==(65536,128,16)
+        assert part[35]==16 and part[37]==128 and part[41:43]==(1,65535)
+        assert part[5]==0
+        root = hdf.MIB+1024
+        f.seek(root+52)
+        first = 1+int.from_bytes(f.read(4),'big')
+        f.seek(root+76)
+        f.write(struct.pack('>I',63*(1<<30)//512//32))
+    data = Path(d)/'payload'
+    data.write_bytes(bytes(range(256))*1024)
+    hdf.run(hdf.BIN/'pfs3rw','put',whd,data,'/WHDLoad-test')
+    with whd.open('rb') as f:
+        f.seek(hdf.MIB+first*512+63*(1<<30))
+        assert f.read(data.stat().st_size)==data.read_bytes()
+    out = Path(d)/'out'
+    hdf.run(hdf.BIN/'pfs3tool','extract',whd,'/WHDLoad-test',out,'--partition','1')
+    assert out.read_bytes()==data.read_bytes()
+    hdf.verify(whd,1)
+    with whd.open('r+b') as f:
+        f.seek(root+96+64*4)
+        f.write(bytes(4))
+    try:
+        hdf.run(hdf.CHECK,'--partition','1',whd)
+    except ValueError as exc:
+        assert 'bitmap index sequence 64' in str(exc), exc
+    else:
+        raise AssertionError('missing high bitmap index accepted')
+print('PASS 64 GiB WHDLoad RDB, physical payload above 63 GiB, high index corruption')

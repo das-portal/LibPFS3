@@ -1,5 +1,6 @@
 """Exercise the actual Qt mount controls and folder importer on disposable media."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from toolbox import QApplication, QMessageBox, Toolbox, hdf, import_items
 
 
 def until(condition):
-    end = time.monotonic()+30
+    end = time.monotonic()+350
     while not condition():
         app.processEvents()
         if time.monotonic() > end:
@@ -26,7 +27,7 @@ with tempfile.TemporaryDirectory() as folder:
     win = Toolbox()
     win.show()
     disk = base/'Amiga1200.hdf'
-    hdf.create(disk, [('System', 16, True), ('Work', 32, False)])
+    hdf.create(disk, [('Work', 32767, False), ('WHDLoad', 32768, False)])
     win.load(disk)
     win.backup = base/'Backups'
     win.select(1)
@@ -40,6 +41,10 @@ with tempfile.TemporaryDirectory() as folder:
         win.rw.setChecked(True)
         win.toggle()
         until(lambda:win.mounted)
+        backup = next(win.backup.glob('*.bak'))
+        assert backup.stat().st_size == 64*(1<<30)
+        assert backup.stat().st_blocks*512 < 128*hdf.MIB
+        assert shutil.disk_usage(win.mount).total > 31*(1<<30)
         import_items(win.mount, win.folder, [src])
         try:
             import_items(win.mount, win.folder, [src])
@@ -61,6 +66,8 @@ with tempfile.TemporaryDirectory() as folder:
         win.toggle()
         until(lambda:win.process is None)
         hdf.verify(disk, 2)
+        hdf.verify(backup, 2)
+        print('PASS Qt 64 GiB sparse backup, mounted partition above 32 GiB')
         print('PASS Qt writable mount, folder import, duplicate refusal, browse and read-only remount')
     finally:
         if win.process:

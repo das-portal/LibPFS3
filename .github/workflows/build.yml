@@ -41,4 +41,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf python3-pyqt5 python3-pyqt5.qtsvg
       - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
       - run: python3 tests/mounted_regression.py
-      - run: QT_QPA_PLATFORM=offscreen timeout 100 /usr/bin/python3 tests/toolbox_mount.py
+      - run: QT_QPA_PLATFORM=offscreen timeout 420 /usr/bin/python3 tests/toolbox_mount.py

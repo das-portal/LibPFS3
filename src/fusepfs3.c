@@ -721,11 +721,21 @@ static bool copy_all(int source, int destination)
         errno = ENOMEM;
         return false;
     }
+    /* Destination is a new exclusive file. Keep zero runs sparse, then
+     * compare all logical bytes, including the holes, before publishing. */
+    static const unsigned char zero[BACKUP_IO_CHUNK];
+    off_t length = 0;
+    if (lseek(source, 0, SEEK_SET) < 0) goto done;
     for (;;) {
         ssize_t got = read_retry(source, buffer, BACKUP_IO_CHUNK);
         ssize_t written = 0;
         if (got < 0) break;
-        if (got == 0) { ok = true; break; }
+        if (got == 0) { ok = ftruncate(destination, length) == 0; break; }
+        length += got;
+        if (!memcmp(buffer, zero, (size_t)got)) {
+            if (lseek(destination, got, SEEK_CUR) < 0) goto done;
+            continue;
+        }
         while (written < got) {
             ssize_t rc = write(destination, buffer + written,
                                (size_t)(got - written));
@@ -872,7 +882,7 @@ static int probe_image(const char *path)
 static void usage(FILE *stream, const char *program)
 {
     fprintf(stream,
-        "FUSEpfs3 0.17.0-dev2 (libPFS3 0.17.0-dev2)\n"
+        "FUSEpfs3 0.17.0-dev3 (libPFS3 0.17.0-dev3)\n"
         "Usage:\n"
         "  %s --probe IMAGE\n"
         "  %s [OPTIONS] IMAGE MOUNTPOINT\n"
@@ -918,7 +928,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--read-write") == 0) fs.read_only = false;
         else if (strcmp(argv[i], "--help") == 0) { usage(stdout, argv[0]); return 0; }
         else if (strcmp(argv[i], "--version") == 0) {
-            puts("FUSEpfs3 0.17.0-dev2 (libPFS3 0.17.0-dev2)"); return 0;
+            puts("FUSEpfs3 0.17.0-dev3 (libPFS3 0.17.0-dev3)"); return 0;
         }
         else if (argv[i][0] != '-' && image == NULL) image = argv[i];
         else if (argv[i][0] != '-' && mountpoint == NULL) mountpoint = argv[i];

@@ -12,6 +12,8 @@ BIN = HERE.parent if (HERE.parent / 'fusepfs3').is_file() else Path('/usr/bin')
 CHECK = (BIN / 'extras/pfs3check-0.15.0/build/pfs3check'
          if BIN != Path('/usr/bin') else HERE / 'pfs3check')
 MIB = 1048576
+MAX_MIB = 64 * 1024
+HARDWARE_MIB = 4096
 END = 0xffffffff
 DOS = 0x50465303
 
@@ -19,7 +21,7 @@ DOS = 0x50465303
 def run(*args):
     result = subprocess.run(args, capture_output=True)
     if result.returncode:
-        raise ValueError((result.stderr + result.stdout).decode(errors='replace')[-1800:])
+        raise ValueError((result.stderr + result.stdout).decode(errors='replace')[:1800])
     return result.stdout.decode(errors='replace')
 
 
@@ -35,7 +37,8 @@ def longs(data, offset, *values):
 
 def volume(f, start, size, name):
     total = size * 2048
-    reserved = max(256, total // 64)
+    # Bound the root bitmap and metadata overhead for multi-GiB volumes.
+    reserved = min(524288, max(256, total // 64))
     free = total - 2 - reserved * 2
     clusters = (524 + reserved // 8 + 1023) // 1024
     root = bytearray(clusters * 1024)
@@ -97,7 +100,7 @@ def volume(f, start, size, name):
     f.writelines(blocks)
 
 
-def rdb(f, rows, handler):
+def rdb(f, rows, handler, first_device):
     code = b''
     version = 0
     if handler:
@@ -122,26 +125,29 @@ def rdb(f, rows, handler):
         f.seek(n*512)
         f.write(data)
 
-    cyl = 4 + 4*sum(row[1] for row in rows)
+    size = 1 + sum(row[1] for row in rows)
+    tracks = 128 if size > HARDWARE_MIB else 32
+    per_mib = 2048 // (16*tracks)
+    cyl = size * per_mib
     fs = len(rows)+1
     last = fs + (len(code)+491)//492 if code else len(rows)
     disk = block(b'RDSK')
     longs(disk, 16, 512, 7, END, 1, fs if code else END, *([END]*7))
-    longs(disk, 64, cyl, 32, 16, 1, cyl)
+    longs(disk, 64, cyl, tracks, 16, 1, cyl)
     longs(disk, 96, cyl, cyl, 3)
-    longs(disk, 128, 0, 2047, 4, cyl-1, 512, 0, last)
+    longs(disk, 128, 0, 2047, per_mib, cyl-1, 16*tracks, 0, last)
     disk[160:188] = b'AmiDisk '.ljust(8)+b'PFS3 HDF'.ljust(16)+b'0.17'
     write(0, disk)
-    lo = 4
+    lo = per_mib
     for n, (name, size, boot) in enumerate(rows, 1):
         part = block(b'PART', n+1 if n<len(rows) else END)
         longs(part, 20, int(boot))
-        dev = ('DH%d' % (n-1)).encode()
+        dev = ('DH%d' % (first_device+n-1)).encode()
         part[36:37+len(dev)] = bytes([len(dev)]) + dev
-        longs(part, 128, 16, 128, 0, 16, 1, 32, 2, 0, 0, lo,
-              lo+4*size-1, 150, 0, 0x1fe00, 0x7ffffffe, 0, DOS)
+        longs(part, 128, 16, 128, 0, 16, 1, tracks, 2, 0, 0, lo,
+              lo+per_mib*size-1, 150, 0, 0x1fe00, 0x7ffffffe, 0, DOS)
         write(n, part)
-        lo += size*4
+        lo += size*per_mib
     if code:
         header = block(b'FSHD')
         longs(header, 32, DOS, version, 0x180)
@@ -153,15 +159,19 @@ def rdb(f, rows, handler):
             write(n, segment)
 
 
-def create(path, rows, raw=False, handler=None, hardware=False):
+def create(path, rows, raw=False, handler=None, hardware=False, first_device=0):
     path = Path(path).absolute()
     if raw and (len(rows)!=1 or handler or hardware or rows[0][2]):
         raise ValueError('Raw images require one volume and no RDB settings.')
     if hardware and not handler:
         raise ValueError('Supply your own trusted pfs3aio handler for the Real Amiga profile.')
     size = sum(r[1] for r in rows) + int(not raw)
-    if not 1 <= len(rows) <= 8 or size>4096 or any(r[1]<8 for r in rows):
-        raise ValueError('Use 1–8 partitions of at least 8 MiB within a 4096 MiB image.')
+    if hardware and size > HARDWARE_MIB:
+        raise ValueError('Real Amiga images are limited to 4 GiB in this preview.')
+    if not 0 <= first_device <= 99 or (raw and first_device):
+        raise ValueError('Invalid starting device number.')
+    if not 1 <= len(rows) <= 8 or size>MAX_MIB or any(r[1]<8 for r in rows):
+        raise ValueError('Use 1–8 partitions of at least 8 MiB within a 64 GiB image.')
     if len({r[0].lower() for r in rows}) != len(rows) or any(
             not re.fullmatch('[A-Za-z0-9][A-Za-z0-9 _.-]{0,29}', r[0]) or r[0].endswith(' ') for r in rows):
         raise ValueError('Use unique 1–30 character volume names starting with a letter or digit.')
@@ -174,7 +184,7 @@ def create(path, rows, raw=False, handler=None, hardware=False):
         try:
             f.truncate(size*MIB)
             if not raw:
-                rdb(f, rows, handler)
+                rdb(f, rows, handler, first_device)
             start = 0 if raw else 2048
             for name, length, boot in rows:
                 volume(f, start, length, name)

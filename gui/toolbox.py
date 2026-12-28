@@ -163,16 +163,30 @@ class Wizard(QDialog):
         row.addWidget(self.path)
         row.addWidget(button('Browse…', self.browse))
         self.size = QSpinBox()
-        self.size.setRange(9, 4096)
+        self.size.setRange(9, hdf.MAX_MIB)
         self.size.setValue(4096)
         self.size.setSuffix(' MiB')
         dest.addWidget(label('Total image size'))
-        dest.addWidget(self.size)
+        sizes = panel(dest, horizontal=True, margin=0)
+        sizes.addWidget(self.size, 1)
+        for gib in (4, 16, 32, 48, 64):
+            sizes.addWidget(button(f'{gib} GiB', lambda gib=gib:self.size.setValue(gib*1024)))
         self.layoutType = QComboBox()
         self.layoutType.addItems(['RDB   •   Partitioned hard disk', 'Raw   •   Single emulator volume'])
         dest.addWidget(label('Image layout'))
         dest.addWidget(self.layoutType)
         dest.addWidget(label('RDB reserves 1 MiB for disk metadata. Existing files are never replaced.', 'muted'))
+        self.games = QCheckBox('WHDLoad data disk   •   One non-bootable partition')
+        self.games.toggled.connect(self.game_preset)
+        dest.addWidget(self.games)
+        devices = panel(dest, horizontal=True, margin=0)
+        devices.addWidget(label('First device'))
+        self.device = QSpinBox()
+        self.device.setRange(0, 92)
+        self.device.setPrefix('DH')
+        devices.addWidget(self.device)
+        devices.addWidget(label('Use a free number alongside your system disk.', 'muted'))
+        self.layoutType.currentIndexChanged.connect(lambda i:self.device.setEnabled(i==0))
         dest.addStretch()
         row = panel(edit, horizontal=True, margin=0)
         self.emu = button('◉   Emulator', lambda: self.profile(False))
@@ -211,6 +225,17 @@ class Wizard(QDialog):
         nav.addWidget(self.next)
         self.config = None
         self.page(0)
+
+    def game_preset(self, enabled):
+        if enabled:
+            self.layoutType.setCurrentIndex(0)
+            self.size.setValue(hdf.MAX_MIB)
+            if self.path.text()==str(Path.home()/'Amiga1200.hdf'):
+                self.path.setText(str(Path.home()/'WHDLoad.hdf'))
+        self.device.setValue(int(enabled))
+
+    def dev(self, index):
+        return 'Raw' if self.raw else f'DH{self.first_device+index}'
 
     def browse(self):
         path = QFileDialog.getSaveFileName(self, 'New HDF', self.path.text(), 'Hard disk (*.hdf)')[0]
@@ -261,10 +286,13 @@ class Wizard(QDialog):
                 return
             self.raw = bool(self.layoutType.currentIndex())
             total = self.size.value()-int(not self.raw)
-            if self.config != (total, self.raw):
-                self.config = (total, self.raw)
-                self.rows = [['Work', total, False]]
-                if not self.raw and total>=32:
+            self.first_device = 0 if self.raw else self.device.value()
+            games = self.games.isChecked()
+            config = (total, self.raw, self.first_device, games)
+            if self.config != config:
+                self.config = config
+                self.rows = [['WHDLoad' if games else 'Work', total, False]]
+                if not self.raw and not games and total>=32:
                     first = (total+1)//4
                     self.rows = [['System', first, True], ['Work', total-first, False]]
                 for w in [self.real, self.pick, self.handler, self.more]:
@@ -272,6 +300,11 @@ class Wizard(QDialog):
                 if self.raw:
                     self.advanced.hide()
                     self.handler.clear()
+                large = self.size.value()>hdf.HARDWARE_MIB
+                self.real.setEnabled(not self.raw and not large)
+                self.real.setToolTip('4 GiB maximum for the hardware preview' if large else '')
+                self.advanced.setText(self.advanced.text().replace('128 sectors/track', '32 sectors/track')
+                                      .replace('32 sectors/track', '128 sectors/track' if large else '32 sectors/track'))
                 self.profile(False)
                 self.rebuild()
             self.page(1)
@@ -281,7 +314,7 @@ class Wizard(QDialog):
             if self.hardware and not self.source:
                 QMessageBox.warning(self, 'Handler required', 'Choose a trusted pfs3aio file.')
                 return
-            lines = [f'DH{k}    {name}    {size} MiB    PFS3    '+('Bootable' if boot else '')
+            lines = [f'{self.dev(k)}    {name}    {size} MiB    PFS3    '+('Bootable' if boot else '')
                      for k, (name, size, boot) in enumerate(self.rows)]
             self.details.setText(str(self.output)+'\n\n'+'\n'.join(lines)+'\n\nHandler   '+
                                  (self.source or 'External')+'\n\nOnly embed code you trust. A boot flag does not install AmigaOS.\n'
@@ -289,7 +322,7 @@ class Wizard(QDialog):
             self.page(2)
         else:
             task(self, 'Formatting and checking all volumes…',
-                 lambda: hdf.create(self.output, self.rows, self.raw, self.source, self.hardware), self.accept)
+                 lambda: hdf.create(self.output, self.rows, self.raw, self.source, self.hardware, self.first_device), self.accept)
 
     def reject(self):
         if not self.busy:
@@ -337,7 +370,7 @@ class Wizard(QDialog):
             flag.setEnabled(not self.raw)
             remove = button('−', lambda i=i:self.remove(i))
             remove.setEnabled(len(self.rows)>1)
-            for k, w in enumerate([label(f'DH{i}'), edit, spin, label('PFS3'), flag, remove]):
+            for k, w in enumerate([label(f'{self.dev(i)}'), edit, spin, label('PFS3'), flag, remove]):
                 grid.addWidget(w, i+2, k)
             self.fields.append((edit, spin, flag))
             spin.editingFinished.connect(lambda i=i:self.resize_row(i))
@@ -366,7 +399,7 @@ class Wizard(QDialog):
             spin = self.fields[i][1]
             spin.setRange(8, n+self.rows[j][1]-8)
             spin.setValue(n)
-            self.split.widget(i).setText(f'DH{i}\n{space(n)}')
+            self.split.widget(i).setText(f'{self.dev(i)}\n{space(n)}')
         if adjust:
             self.split.setSizes([r[1]*100 for r in self.rows])
         self.add.setEnabled(not self.raw and len(self.rows)<8 and max(r[1] for r in self.rows)>=16)
@@ -741,6 +774,12 @@ if __name__ == '__main__':
             dialog = Wizard(window)
             dialog.show()
             dialog.path.setText(d+'/sample.hdf')
+            dialog.games.setChecked(True)
+            dialog.forward()
+            assert dialog.rows==[['WHDLoad',65535,False]] and dialog.dev(0)=='DH1'
+            assert not dialog.real.isEnabled()
+            dialog.previous()
+            dialog.games.setChecked(False)
             dialog.size.setValue(64)
             dialog.forward()
             dialog.append()

@@ -1,4 +1,4 @@
-# libPFS3 / FUSEpfs3 0.17.0-dev2
+# libPFS3 / FUSEpfs3 0.17.0-dev3
 
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
@@ -11,17 +11,29 @@ it and open a terminal in the directory containing the package and SHA256SUMS.
 
 ~~~sh
 sha256sum -c SHA256SUMS
-sudo apt install "./fusepfs3_0.17.0~dev2-1_$(dpkg --print-architecture).deb"
+sudo apt install "./fusepfs3_0.17.0~dev3-1_$(dpkg --print-architecture).deb"
 amidisk-toolbox
 ~~~
 
 Use **New HDF** to choose a fresh filename and total size. RDB images reserve
 1 MiB and allow up to eight PFS3 partitions. Drag the dividers or enter sizes
-in MiB. The maximum total is 4096 MiB. Raw images hold one volume. New files
+in MiB. The emulator image limit is 64 GiB. Raw images hold one volume. New files
 are sparse and need a host filesystem supporting hard links. Leave enough free
 space for growth, the undo journal and a full backup.
 
-The Real Amiga profile prepares an experimental A1200 IDE **image file**.
+For a separate games disk select **New HDF → WHDLoad data disk**. This
+sets 64 GiB and a single non-bootable WHDLoad partition starting at DH1.
+Choose a different free device number if DH1 is already in use. The default
+leaves about 60.3 GiB available after metadata and free-space reserves.
+A 32 GiB disk offers less than 30 GiB in some layouts. Keep a small boot
+disk and use a large-disk capable controller and filesystem handler in
+Amiberry. RDBs above 4 GiB use 16 heads and 128 sectors per track. This
+changes volume capacity only. Individual writes to files exceeding the
+driver's 2 GiB minus one byte file limit remain unsupported. The backup
+skips zero blocks on sparse-capable filesystems and still reads back and
+compares the whole image. Large images can take time to mount writable.
+
+The Real Amiga profile is capped at 4 GiB and prepares an experimental A1200 IDE **image file**.
 Provide your own trusted unpacked pfs3aio Hunk. A header and version check
 does not authenticate code. RDB geometry is 16 heads and 32 sectors per track
 with 512-byte sectors. Bootable sets a flag only. Install the OS separately.
@@ -98,13 +110,13 @@ runs the new callback/transaction/locking regressions, and attempts a real mount
 using only a newly-created synthetic test image. It then builds a Debian package
 in `dist/`, using the machine's actual shared-library dependencies. It does NOT
 install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.17.0-dev2-*.zip` is produced even on a failure. A missing FUSE
+A `diagnostics-0.17.0-dev3-*.zip` is produced even on a failure. A missing FUSE
 kernel device is explicitly reported as SKIP, never as a passing mount test.
 
 After a successful mounted test, installation is a separate deliberate step:
 
 ```sh
-sudo apt install ./dist/fusepfs3_0.17.0~dev2-1_amd64.deb
+sudo apt install ./dist/fusepfs3_0.17.0~dev3-1_amd64.deb
 ```
 
 Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM
