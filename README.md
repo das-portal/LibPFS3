@@ -1,4 +1,4 @@
-# libPFS3 / FUSEpfs3 0.15.0-rc3
+# libPFS3 / FUSEpfs3 0.17.0-dev1
 
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
@@ -54,13 +54,13 @@ runs the new callback/transaction/locking regressions, and attempts a real mount
 using only a newly-created synthetic test image. It then builds a Debian package
 in `dist/`, using the machine's actual shared-library dependencies. It does NOT
 install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.15.0-rc3-*.zip` is produced even on a failure. A missing FUSE
+A `diagnostics-0.17.0-dev1-*.zip` is produced even on a failure. A missing FUSE
 kernel device is explicitly reported as SKIP, never as a passing mount test.
 
 After a successful mounted test, installation is a separate deliberate step:
 
 ```sh
-sudo apt install ./dist/fusepfs3_0.15.0~rc3-1_amd64.deb
+sudo apt install ./dist/fusepfs3_0.17.0~dev1-1_amd64.deb
 ```
 
 Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM

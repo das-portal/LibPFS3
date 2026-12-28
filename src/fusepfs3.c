@@ -831,7 +831,7 @@ static int probe_image(const char *path)
 static void usage(FILE *stream, const char *program)
 {
     fprintf(stream,
-        "FUSEpfs3 0.15.0-rc3 (libPFS3 0.15.0-rc3)\n"
+        "FUSEpfs3 0.17.0-dev1 (libPFS3 0.17.0-dev1)\n"
         "Usage:\n"
         "  %s --probe IMAGE\n"
         "  %s [OPTIONS] IMAGE MOUNTPOINT\n"
@@ -877,7 +877,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--read-write") == 0) fs.read_only = false;
         else if (strcmp(argv[i], "--help") == 0) { usage(stdout, argv[0]); return 0; }
         else if (strcmp(argv[i], "--version") == 0) {
-            puts("FUSEpfs3 0.15.0-rc3 (libPFS3 0.15.0-rc3)"); return 0;
+            puts("FUSEpfs3 0.17.0-dev1 (libPFS3 0.17.0-dev1)"); return 0;
         }
         else if (argv[i][0] != '-' && image == NULL) image = argv[i];
         else if (argv[i][0] != '-' && mountpoint == NULL) mountpoint = argv[i];

@@ -568,7 +568,7 @@ bool pfs3_volume_open(struct pfs3_volume *volume,
     volume->root.root_cluster_blocks = be16(root + 66);
     volume->root.blocks_free = be32(root + 68);
     volume->root.always_free = be32(root + 72);
-    volume->root.roving = be32(root + 76);
+    volume->root.roving = be32(root + 76) * 32u;
     volume->root.disksize_blocks = be32(root + 84);
     volume->root.extension_block = be32(root + 88);
     volume->lab_write_profile = (be32(root + 92) == LAB_MARKER);

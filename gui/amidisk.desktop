@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=AmiDisk Toolbox
+Comment=Create and mount Amiga PFS3 hard disk images
+Exec=amidisk-toolbox %f
+Icon=amidisk
+Type=Application
+Categories=Utility;Filesystem;
+Terminal=false

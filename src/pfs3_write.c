@@ -220,6 +220,10 @@ static bool require_writable(struct pfs3_volume *volume,
         werror(error, "write operation requires pfs3_image_open_rw()");
         return false;
     }
+    if (volume->root.options & 8192u) {
+        werror(error, "indexed directory volumes are read-only");
+        return false;
+    }
     return require_supported(volume, error);
 }
 
@@ -886,7 +890,7 @@ static bool root_update_free(struct pfs3_volume *volume, int64_t delta,
     volume->root.datestamp++;
     wr32(root + 8u, volume->root.datestamp);
     wr32(root + 68u, volume->root.blocks_free);
-    wr32(root + 76u, roving);
+    wr32(root + 76u, roving / 32u);
     if (!root_cluster_io(volume, root, true, error)) {
         free(root);
         return false;

@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 ROOT=$PWD
-OUT=$(mktemp -d "$ROOT/diagnostics-0.15.0-rc3-XXXXXX")
+OUT=$(mktemp -d "$ROOT/diagnostics-0.17.0-dev1-XXXXXX")
 exec > >(tee "$OUT/session.log") 2>&1
 finish() {
     status=$?
@@ -34,6 +34,7 @@ make clean
 make -j"$(getconf _NPROCESSORS_ONLN)" all
 make test-core | tee "$OUT/core-regression.log"
 make safety-test | tee "$OUT/safety-regression.log"
+python3 tests/image_creation.py | tee "$OUT/image-creation.log"
 make large-test | tee "$OUT/large-regression.log"
 set +e
 python3 tests/mounted_regression.py | tee "$OUT/mounted-regression.log"

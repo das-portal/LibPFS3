@@ -942,7 +942,14 @@ static bool init_volume(struct checker *c)
         errorf(c, "root block is not a reserved-cluster start");
         return false;
     }
-    c->reserved_reachable[root_index] = 1u;
+    /* A large reserved bitmap continues across multiple clusters. */
+    size_t occupied = (c->root_bytes + c->reserved_block_size - 1u) /
+                      c->reserved_block_size;
+    if (occupied > c->reserved_count - root_index) {
+        errorf(c, "root cluster extends beyond reserved area");
+        return false;
+    }
+    memset(c->reserved_reachable + root_index, 1, occupied);
     return true;
 }
 

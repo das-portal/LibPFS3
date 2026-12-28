@@ -16,12 +16,13 @@ jobs:
         run: |
           docker run --rm --shm-size=1g -v "$PWD:/src" -w /src debian:trixie bash -ec '
             apt-get update
-            apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3
+            apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg fonts-dejavu-core
             ./build-and-test.sh
             # Exercise fresh install and same-version reinstall
             dpkg -i dist/*.deb
             dpkg -i dist/*.deb
             /usr/bin/fusepfs3 --version
+            QT_QPA_PLATFORM=offscreen timeout 60 amidisk-toolbox --self-test
             dpkg -r fusepfs3
             cd dist && sha256sum *.deb > SHA256SUMS
           '
@@ -38,5 +39,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf
-      - run: make -j2 fusepfs3 pfs3rw
+      - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
       - run: python3 tests/mounted_regression.py

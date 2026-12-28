@@ -129,6 +129,31 @@ def main():
         run(ROOT/'pfs3rw','verify',image)
         assert Path(str(image)+'.pfs3-undo').stat().st_size==0
         print('PASS unmount, read-only verification and clean journal marker')
+        sys.path.insert(0, str(ROOT/'gui'))
+        import hdf
+        disk = base/'toolbox.hdf'
+        hdf.create(disk, [('System', 16, True), ('Work', 32, False)])
+        before = disk.read_bytes()
+        backups = base/'backups'
+        backups.mkdir()
+        process = subprocess.Popen([ROOT/'fusepfs3','--partition','2','--read-write',
+                                    '--backup-dir', backups, disk, mount], stdout=log, stderr=subprocess.STDOUT)
+        for _ in range(300):
+            if os.path.ismount(mount): break
+            if process.poll() is not None: raise RuntimeError('DH1 mount failed')
+            time.sleep(.05)
+        else: raise RuntimeError('DH1 mount timed out')
+        assert next(backups.glob('*.bak')).read_bytes()==before
+        (mount/'Games').mkdir()
+        (mount/'Games'/'sample').write_bytes(blob)
+        run('fusermount3','-u',mount)
+        assert process.wait(timeout=20)==0
+        assert disk.read_bytes()[:17*hdf.MIB]==before[:17*hdf.MIB]
+        hdf.verify(disk,1)
+        hdf.verify(disk,2)
+        run(ROOT/'pfs3tool','extract',disk,'/Games/sample',base/'out','--partition','2')
+        assert (base/'out').read_bytes()==blob
+        print('PASS Toolbox DH1 backup, mounted write, DH0 isolation and independent verification')
         return 0
     finally:
         if os.path.ismount(mount):

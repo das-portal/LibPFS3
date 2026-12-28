@@ -18,16 +18,16 @@ ARCH=$(dpkg --print-architecture)
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: fusepfs3
-Version: 0.15.0~rc3-1
+Version: 0.17.0~dev1-1
 Architecture: $ARCH
 Maintainer: libPFS3 contributors <libpfs3@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: $DEPS, fuse3
+Depends: $DEPS, fuse3, python3, python3-pyside6.qtwidgets, python3-pyside6.qtsvg
 Description: experimental PFS3 image mount with transactional safety fixes
  Read-only by default. Writable access is a release candidate for disposable
  or backed-up images. Includes pfs3tool and pfs3rw with explicit recovery.
 EOF
-OUT="dist/fusepfs3_0.15.0~rc3-1_${ARCH}.deb"
+OUT="dist/fusepfs3_0.17.0~dev1-1_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 printf 'Built locally: %s\n' "$OUT"

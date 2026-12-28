@@ -8,7 +8,7 @@ FUSE_CFLAGS ?= $(shell $(PKG_CONFIG) fuse3 --cflags 2>/dev/null)
 FUSE_LIBS ?= $(shell $(PKG_CONFIG) fuse3 --libs 2>/dev/null)
 OBJDIR = .obj
 LIB_OBJS = $(OBJDIR)/pfs3.o $(OBJDIR)/pfs3_write.o $(OBJDIR)/pfs3_transaction.o
-LIB_VERSION = 0.15.0
+LIB_VERSION = 0.17.0
 LIB_SONAME = libpfs3.so.1
 LIB_SHARED = libpfs3.so.$(LIB_VERSION)
 
@@ -121,7 +121,12 @@ sanitize:
 	$(MAKE) CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
 	ASAN_OPTIONS=detect_leaks=1 ./pfs3stress --operations 10000 --ops-per-second 0 --summary tests/stress-sanitize-summary.txt
 
-install-runtime: fusepfs3 pfs3tool pfs3rw
+install-runtime: fusepfs3 pfs3tool pfs3rw extras/pfs3check-0.15.0/build/pfs3check
+	install -D -m 0755 gui/amidisk-toolbox $(DESTDIR)/usr/bin/amidisk-toolbox
+	install -D -m 0755 extras/pfs3check-0.15.0/build/pfs3check $(DESTDIR)/usr/lib/amidisk/pfs3check
+	install -m 0644 gui/*.py gui/*.svg $(DESTDIR)/usr/lib/amidisk/
+	install -D -m 0644 gui/amidisk.desktop $(DESTDIR)/usr/share/applications/amidisk.desktop
+	install -D -m 0644 gui/disk.svg $(DESTDIR)/usr/share/icons/hicolor/scalable/apps/amidisk.svg
 	install -D -m 0755 fusepfs3 $(DESTDIR)/usr/bin/fusepfs3
 	install -D -m 0755 pfs3tool $(DESTDIR)/usr/bin/pfs3tool
 	install -D -m 0755 pfs3rw $(DESTDIR)/usr/bin/pfs3rw

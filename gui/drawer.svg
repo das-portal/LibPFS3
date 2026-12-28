@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 82">
+<defs><linearGradient id="b" x2=".8" y2="1"><stop stop-color="#badfff"/><stop offset=".52" stop-color="#4079ff"/><stop offset="1" stop-color="#1242bd"/></linearGradient>
+<pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><path stroke="#ffffff" opacity=".4" d="M0 0h1m1 2h1"/></pattern></defs>
+<path fill="#202235" opacity=".24" d="M7 74l55 6 37-30-46-9Z"/>
+<g stroke="#12162d" stroke-width="2.2" stroke-linejoin="round">
+<path fill="#1132a0" d="M6 30L40 6l49 5v38L61 76Z"/>
+<path fill="#ffca06" d="M35 23V7l9-1V3l36 4v28M24 32V16h8v-4l39 4v25M13 42V26h9v-5l40 4v21"/>
+<path stroke="#fffbc2" d="M37 19V9l9-1V5l31 4M26 27v-9h8v-4l34 4M15 39V28h9v-5l35 4" fill="none"/>
+<path id="face" fill="url(#b)" d="M5 30l57 4v42L5 72Z"/><path fill="none" d="M6 31l55 4v40L6 71Z" stroke="none"/>
+<path fill="#e4e7fb" d="M19 56l28 2-3 6-25-2Z"/><circle fill="#ed3232" cx="34" cy="45" r="8" stroke="#fcfcfc"/>
+</g><path fill="white" d="M28 43h4v4h-4m4-8h4v4h-4m4 4h4v-4h-4m-4 4h4v4h-4"/>
+</svg>

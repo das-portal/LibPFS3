@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 154">
+<defs><pattern id="keys" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="9" height="8" fill="#fffbe7"/><path stroke="#b7af99" d="M1 7h7V0" fill="none"/></pattern><pattern id="vent" width="6" height="3" patternUnits="userSpaceOnUse"><path stroke="#766f5d" d="M0 1h6"/></pattern></defs>
+<g transform="matrix(.94 .12 -.48 .86 52 16)">
+<rect x="6" y="6" width="184" height="111" rx="6" fill="#344057" opacity=".23"/>
+<rect width="184" height="111" rx="4" fill="#a59c83" stroke="#433927"/>
+<rect width="184" height="103" rx="3" fill="#efe9d6" stroke="#574f3e"/>
+<path fill="#b8b09e" d="M8 6H178V24H8Z"/>
+<text x="18" y="36" font-size="8" font-weight="bold">AMIGA 1200</text>
+<path fill="#564f3d" d="M6 40H178V92H6Z"/><path fill="#fffbe7" d="M8 41H130V90H8ZM135 41h12v49h-12Zm15 0h26v49h-26Z"/>
+<path stroke="#ede7d3" stroke-width="7" d="M35 85h68"/><path stroke="#7eb534" stroke-width="3" d="M160 34h14"/>
+<path stroke="#564f3d" fill="none" d="M182 18q42-14 25 44"/><rect x="195" y="60" width="23" height="35" rx="5" fill="#efe9d6" stroke="#574f3e"/><path stroke="#574f3e" d="M195 75h23m-12 0V60"/>
+<path stroke="#615944" d="M8 49h169M8 59h169M8 69h169M8 79h169M8 89h169M10 41v49M20 41v49M30 41v49M40 41v49M50 41v49M60 41v49M70 41v49M80 41v49M90 41v49M100 41v49M110 41v49M120 41v49M130 41v49M140 41v49M150 41v49M160 41v49M170 41v49M8 8h169M8 11h169M8 14h169M8 17h169M8 20h169M8 23h169"/></g></svg>
