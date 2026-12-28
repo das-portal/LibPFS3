@@ -3,9 +3,53 @@
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
 
+## AmiDisk Toolbox development preview
+
+The 0.16 image creator and 0.17 desktop interface ship together in the
+**fusepfs3** Debian 13 package. Download the matching Actions archive, extract
+it and open a terminal in the directory containing the package and SHA256SUMS.
+
+~~~sh
+sha256sum -c SHA256SUMS
+sudo apt install "./fusepfs3_0.17.0~dev1-1_$(dpkg --print-architecture).deb"
+amidisk-toolbox
+~~~
+
+Use **New HDF** to choose a fresh filename and total size. RDB images reserve
+1 MiB and allow up to eight PFS3 partitions. Drag the dividers or enter sizes
+in MiB. The maximum total is 4096 MiB. Raw images hold one volume. New files
+are sparse and need a host filesystem supporting hard links. Leave enough free
+space for growth, the undo journal and a full backup.
+
+The Real Amiga profile prepares an experimental A1200 IDE **image file**.
+Provide your own trusted unpacked pfs3aio Hunk. A header and version check
+does not authenticate code. RDB geometry is 16 heads and 32 sectors per track
+with 512-byte sectors. Bootable sets a flag only. Install the OS separately.
+For an emulator, configure full-drive RDB mode or a raw partition as appropriate
+and supply a compatible filesystem if one is not embedded. No OS, ROM, handler
+or physical device writer is supplied. Neither AmigaOS interoperability nor
+real hardware boot has been qualified.
+
+**Close the emulator first**, even for read-only browsing. Keep it closed
+until unmounted. Open HDF, choose the partition and mount. Double-click
+drawers to browse. Use Open in file manager to copy files out.
+To import, use a disposable copy, tick Read & write before mounting and
+confirm. Settings chooses the backup folder. Backups opens that folder.
+To restore, unmount and copy a known-good .bak to a **new** .hdf filename.
+Never overwrite a live image or discard an undo file.
+The importer refuses duplicates and symlinks. A failed batch can leave a
+partial copy. Check file contents independently. Close file manager windows
+and unmount before changing volumes or launching an emulator.
+
+Verify reads the selected unmounted volume with pfs3tool and pfs3check.
+It cannot prove files contain the intended bytes. Save original checksums
+for comparison. The desktop's recent image paths are stored in QSettings.
+For diagnostics, launch from a terminal and retain any error message.
+The CI mounted tests use disposable images exclusively.
+
 ## Release status
 
-**Experimental RC3. Stop using RC2 for writes.** A Linux name containing a
+**Experimental development build based on RC3. Stop using RC2 for writes.** A Linux name containing a
 colon could silently truncate or overwrite a different file. Structural
 checks can miss this. Compare affected files against known-good backups.
 Unmount before upgrading and restart any applications with embedded copies.

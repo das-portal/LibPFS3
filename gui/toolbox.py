@@ -224,6 +224,8 @@ class Wizard(QDialog):
 
     def profile(self, real):
         self.hardware = real
+        self.handler.setPlaceholderText('Required   •   Select pfs3aio' if real else
+                                        'External' if self.raw else 'Optional pfs3aio for RDB')
         self.real.setChecked(real)
         self.emu.setChecked(not real)
         self.emu.setText(('○' if real else '◉')+'   Emulator')
@@ -725,6 +727,9 @@ class Toolbox(QWidget):
 
 
 if __name__ == '__main__':
+    if '--self-test' in sys.argv:
+        scratch = tempfile.TemporaryDirectory()
+        os.environ['XDG_CONFIG_HOME'] = scratch.name
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
     app.setStyleSheet(STYLE)
@@ -741,7 +746,13 @@ if __name__ == '__main__':
             dialog.append()
             dialog.remove(2)
             dialog.forward()
-            hdf.create(dialog.output, dialog.rows)
+            dialog.forward()
+            assert dialog.busy
+            QTimer.singleShot(20000, app.quit)
+            dialog.accepted.connect(app.quit)
+            app.setQuitOnLastWindowClosed(False)
+            app.exec()
+            assert dialog.result()==1 and not dialog.busy
             window.load(dialog.output)
             window.select(1)
             app.processEvents()

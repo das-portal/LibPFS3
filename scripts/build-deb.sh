@@ -23,9 +23,9 @@ Architecture: $ARCH
 Maintainer: libPFS3 contributors <libpfs3@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: $DEPS, fuse3, python3, python3-pyside6.qtwidgets, python3-pyside6.qtsvg
-Description: experimental PFS3 image mount with transactional safety fixes
- Read-only by default. Writable access is a release candidate for disposable
+Depends: $DEPS, fuse3, python3, python3-pyside6.qtwidgets, python3-pyside6.qtsvg, qt6-qpa-plugins, qt6-svg-plugins
+Description: AmiDisk Toolbox and experimental PFS3 image driver
+ Read-only by default. Writable access is experimental for disposable
  or backed-up images. Includes pfs3tool and pfs3rw with explicit recovery.
 EOF
 OUT="dist/fusepfs3_0.17.0~dev1-1_${ARCH}.deb"

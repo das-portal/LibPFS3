@@ -913,6 +913,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "error: %s\n", error.message);
         pfs3_image_close(&fs.image); return 1;
     }
+    if (!fs.read_only && (fs.volume.large_file || (fs.volume.root.options & PFS3_MODE_INDEXING))) {
+        fprintf(stderr, "error: this volume requires read-only access (large files or indexed directories)\n");
+        pfs3_image_close(&fs.image); return 1;
+    }
     fuse_argc = 0;
     fuse_argv[fuse_argc++] = argv[0];
     fuse_argv[fuse_argc++] = foreground_option;

@@ -220,7 +220,7 @@ static bool require_writable(struct pfs3_volume *volume,
         werror(error, "write operation requires pfs3_image_open_rw()");
         return false;
     }
-    if (volume->root.options & 8192u) {
+    if (volume->root.options & PFS3_MODE_INDEXING) {
         werror(error, "indexed directory volumes are read-only");
         return false;
     }
