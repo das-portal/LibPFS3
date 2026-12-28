@@ -23,6 +23,7 @@ On Debian 13 amd64, using disposable synthetic images:
 | Check | Result |
 | --- | --- |
 | Library regression | 2,000 seeded operations passed |
+| ASan and UBSan | 10,000 stress operations, callback groups and 512 MiB regression passed with leak detection disabled because the sandbox prevented LeakSanitizer |
 | Original FUSE callback groups | 16 passed including 160 threaded writes |
 | Lock and identity groups | 6 passed |
 | Fault injection with separate pfs3check | 1,014 passed, 846 original and 168 committed outcomes, 142 automatic recoveries |
@@ -32,7 +33,10 @@ On Debian 13 amd64, using disposable synthetic images:
 
 The callback suite uses a test shim. Local kernel mounting was skipped because
 /dev/fuse was unavailable. The separate mounted CI job requires a live mount
-and checks a 144 MiB write after read-only remount. Debian build jobs create
+and passed a 144 MiB write with SHA-256 after read-only remount on Ubuntu
+24.04 in run 1. Both Debian architectures passed install and removal in that
+run. A host permission error writing checksums was corrected by moving
+checksum creation into the build container. Debian build jobs create
 candidate packages independently. Check the jobs for the exact commit
 before using their artifacts. Running ./build-and-test.sh locally generates
 a diagnostic ZIP without using any pre-existing HDF.

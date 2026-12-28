@@ -18,11 +18,13 @@ jobs:
             apt-get update
             apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3
             ./build-and-test.sh
+            # Exercise fresh install and same-version reinstall
+            dpkg -i dist/*.deb
             dpkg -i dist/*.deb
             /usr/bin/fusepfs3 --version
             dpkg -r fusepfs3
+            cd dist && sha256sum *.deb > SHA256SUMS
           '
-          cd dist && sha256sum *.deb > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

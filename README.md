@@ -7,7 +7,8 @@ raw images and RDB partitions. This product includes software developed by Michi
 
 **Experimental RC2.** The new range API supports incremental writes beyond
 128 MiB. A synthetic 512 MiB file passed the callback test on Debian 13 amd64.
-A production driver build and partition probe passed locally. See
+A production driver build and partition probe passed locally. The Linux CI
+mount job passed a 144 MiB copy and checksum after remount. See
 [release notes](RELEASE-NOTES.md) for test scope and remaining qualification.
 
 Read-only remains the default. Treat writes as experimental and use disposable
