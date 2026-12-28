@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory() as folder:
         else:
             raise AssertionError('duplicate folder accepted')
         win.refresh()
+        assert win.files.count(), (win.note.text(), os.listdir(win.mount))
         assert win.files.item(0).text()=='Games'
         win.enter(win.files.item(0))
         assert win.files.item(1).text()=='Game'

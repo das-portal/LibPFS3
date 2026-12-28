@@ -51,6 +51,14 @@ static void *write_worker(void *p)
 #ifdef LARGE_TEST
 #define main small_regression_main
 #endif
+static int find_dir(void *out, const char *name, const struct stat *st,
+                    off_t offset, enum fuse_fill_dir_flags flags)
+{
+    (void)st; (void)offset; (void)flags;
+    if (strcmp(name, "dir") == 0) *(bool *)out = true;
+    return 0;
+}
+
 int main(void)
 {
     struct fuse_file_info a={.flags=O_RDWR},b={.flags=O_RDWR},c={.flags=O_RDWR};
@@ -69,6 +77,12 @@ int main(void)
     note("explicit cache/handle configuration");
 
     CHECK(fs_mkdir("/dir",0755)==0);
+    struct fuse_file_info dh = {0};
+    bool seen = false;
+    CHECK(fs_opendir("/", &dh)==0);
+    CHECK(fs_readdir(NULL, &seen, find_dir, 0, &dh, 0)==0 && seen);
+    CHECK(fs_releasedir(NULL, &dh)==0);
+    puts("PASS directory handle listing with null path");
     seed("/victim","original");
     seed("/source","source");
     const char *bad="/dir/foreign:victim";

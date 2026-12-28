@@ -18,7 +18,7 @@ ARCH=$(dpkg --print-architecture)
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: fusepfs3
-Version: 0.17.0~dev1-1
+Version: 0.17.0~dev2-1
 Architecture: $ARCH
 Maintainer: libPFS3 contributors <libpfs3@users.noreply.github.com>
 Section: utils
@@ -28,6 +28,6 @@ Description: AmiDisk Toolbox and experimental PFS3 image driver
  Read-only by default. Writable access is experimental for disposable
  or backed-up images. Includes pfs3tool and pfs3rw with explicit recovery.
 EOF
-OUT="dist/fusepfs3_0.17.0~dev1-1_${ARCH}.deb"
+OUT="dist/fusepfs3_0.17.0~dev2-1_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 printf 'Built locally: %s\n' "$OUT"

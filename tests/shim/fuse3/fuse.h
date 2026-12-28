@@ -16,6 +16,8 @@ enum fuse_readdir_flags { FUSE_READDIR_PLUS = 1 };
 typedef int (*fuse_fill_dir_t)(void *, const char *, const struct stat *, off_t, enum fuse_fill_dir_flags);
 struct fuse_operations {
  int (*getattr)(const char *,struct stat *,struct fuse_file_info *);
+ int (*opendir)(const char *,struct fuse_file_info *);
+ int (*releasedir)(const char *,struct fuse_file_info *);
  int (*readdir)(const char *,void *,fuse_fill_dir_t,off_t,struct fuse_file_info *,enum fuse_readdir_flags);
  int (*open)(const char *,struct fuse_file_info *);
  int (*create)(const char *,mode_t,struct fuse_file_info *);

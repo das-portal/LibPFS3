@@ -200,6 +200,44 @@ static int fs_getattr(const char *path, struct stat *st, struct fuse_file_info *
     pthread_mutex_unlock(&fs->mutex);
     return rc;
 }
+/* nullpath_ok also suppresses the readdir pathname. Retain a private
+ * directory handle and revalidate the name and anode before listing it. */
+static int fs_opendir(const char *path, struct fuse_file_info *fi)
+{
+    struct fusepfs3 *fs = fs_state();
+    struct open_file *h = calloc(1, sizeof(*h));
+    bool root = false;
+    if (!h) return -ENOMEM;
+    h->node = calloc(1, sizeof(*h->node));
+    if (!h->node) { free(h); return -ENOMEM; }
+    pthread_mutex_lock(&fs->mutex);
+    int rc = lookup_locked(fs, path, &h->node->entry, &root);
+    if (!rc && !root && !pfs3_type_is_directory(h->node->entry.type))
+        rc = -ENOTDIR;
+    if (!rc && strlen(path) >= sizeof(h->node->path)) rc = -ENAMETOOLONG;
+    if (!rc) {
+        strcpy(h->node->path, path);
+        h->node->linked = true;
+        fi->fh = (uint64_t)(uintptr_t)h;
+    } else {
+        free(h->node);
+        free(h);
+    }
+    pthread_mutex_unlock(&fs->mutex);
+    return rc;
+}
+
+static int fs_releasedir(const char *path, struct fuse_file_info *fi)
+{
+    struct open_file *h = handle_of(fi);
+    (void)path;
+    if (h) {
+        free(h->node);
+        free(h);
+        fi->fh = 0;
+    }
+    return 0;
+}
 struct readdir_context {
     void *buffer;
     fuse_fill_dir_t filler;
@@ -221,9 +259,11 @@ static int fs_readdir(const char *path, void *buffer, fuse_fill_dir_t filler,
     struct readdir_context context = { buffer, filler };
     bool root = false;
     int rc;
-    (void)offset; (void)fi; (void)flags;
+    struct open_file *dir = handle_of(fi);
+    (void)offset; (void)flags;
     pthread_mutex_lock(&fs->mutex);
-    rc = lookup_locked(fs, path, &entry, &root);
+    rc = lookup_locked(fs, path ? path : (dir ? dir->node->path : NULL), &entry, &root);
+    if (!rc && dir && dir->node->entry.anode != entry.anode) rc = -ESTALE;
     if (!rc && !root && !pfs3_type_is_directory(entry.type)) rc = -ENOTDIR;
     if (!rc) {
         filler(buffer, ".", NULL, 0, 0); filler(buffer, "..", NULL, 0, 0);
@@ -649,6 +689,7 @@ static void fs_destroy(void *private_data)
 }
 
 static const struct fuse_operations operations = {
+    .opendir = fs_opendir, .releasedir = fs_releasedir,
     .getattr = fs_getattr, .readdir = fs_readdir, .open = fs_open,
     .create = fs_create, .read = fs_read, .write = fs_write,
     .flush = fs_flush, .fsync = fs_fsync, .release = fs_release,
@@ -831,7 +872,7 @@ static int probe_image(const char *path)
 static void usage(FILE *stream, const char *program)
 {
     fprintf(stream,
-        "FUSEpfs3 0.17.0-dev1 (libPFS3 0.17.0-dev1)\n"
+        "FUSEpfs3 0.17.0-dev2 (libPFS3 0.17.0-dev2)\n"
         "Usage:\n"
         "  %s --probe IMAGE\n"
         "  %s [OPTIONS] IMAGE MOUNTPOINT\n"
@@ -877,7 +918,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--read-write") == 0) fs.read_only = false;
         else if (strcmp(argv[i], "--help") == 0) { usage(stdout, argv[0]); return 0; }
         else if (strcmp(argv[i], "--version") == 0) {
-            puts("FUSEpfs3 0.17.0-dev1 (libPFS3 0.17.0-dev1)"); return 0;
+            puts("FUSEpfs3 0.17.0-dev2 (libPFS3 0.17.0-dev2)"); return 0;
         }
         else if (argv[i][0] != '-' && image == NULL) image = argv[i];
         else if (argv[i][0] != '-' && mountpoint == NULL) mountpoint = argv[i];
