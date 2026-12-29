@@ -1,231 +1,171 @@
-# libPFS3 / FUSEpfs3 0.19.0-dev1
+# LibPFS3 / AmiDisk Toolbox
 
-Native C library and Linux FUSE 3 driver for Amiga PFS images, including
-raw images and RDB partitions. This product includes software developed by Michiel Pelt.
+**Create, browse and populate Amiga hard drives directly from Linux.**
 
-## AmiDisk Toolbox 0.18 development preview
+LibPFS3 is a native C library and FUSE 3 driver for Amiga Professional File System (PFS) disk images. AmiDisk Toolbox is its graphical front end. The project began as a personal utility to make preparing Amiga hard drives for emulators such as Amiberry and AmiKit easier: create an HDF, fill it with your own Amiga files from Linux, unmount it and use it in the emulator. You do not need to boot an Amiga just to copy files onto a disk.
 
-Download the installer for your distribution and architecture from the
-development branch Actions run. Ubuntu 24.04 (elementary OS 8) and Debian
-13 (amd64/arm64) have separately built packages.
+This is a personal-use project shared as a starting point for the community. Forks, further development, independent testing and contributions are welcome. There is no promise of ongoing maintenance, support or a release schedule.
+
+> **Current beta: 0.19.0-dev1.** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
+
+[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/runs/52580273378) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
+
+## Installation
+
+### Recommended: Linux packages
+
+Download the matching artifact from the Actions run above (GitHub may require sign-in; artifacts can expire). Extract the ZIP. Choose only the package for your operating system and architecture:
+
+| System | Architecture | Artifact |
+|---|---|---|
+| Ubuntu 24.04 / elementary OS 8 | x86-64 (amd64) | `ubuntu-24.04-amd64` |
+| Debian 13 / compatible 64-bit Raspberry Pi OS Trixie | x86-64 (amd64) | `debian-ubuntu-24.04` |
+| Debian 13 / compatible 64-bit Raspberry Pi OS Trixie | ARM64 | `debian-ubuntu-24.04-arm` |
+
+In the extracted directory containing the DEB and checksum manifest:
 
 ```sh
 sha256sum -c SHA256SUMS
 sudo apt install ./fusepfs3_*.deb
+fusepfs3 --version
 amidisk-toolbox
 ```
 
-Use **New HDF** and select a filesystem profile. Classic PFS1 is for
-standard Amiga compatibility. Large-file PFS2 is experimental and uses
-4096-byte logical blocks over 512-byte RDB sectors. A large partition does
-not require PFS2: a 64 GiB WHDLoad disk can use classic PFS1. The existing
-64 GiB image creation cap and 4 GiB real-hardware profile cap remain until
-larger layouts and real hardware are qualified. The format limits for
-individual files are 4 GiB minus one byte (standard) and 512 GiB minus one
-byte (explicit large-file mode; actual capacity is less). Older AmigaDOS
-applications may fail above 2 GiB, and large-file access requires compatible
-64-bit DOS packets. Native AmigaOS 3.2 application compatibility is not
-established by the Linux tests.
+Only install the one matching package after its checksum passes. The package includes AmiDisk Toolbox, `fusepfs3`, `pfs3tool`, `pfs3rw`, the independent checker and native Amiga handlers. The Toolbox banner in this build still displays an older development version; use the actual binary version above to identify your build.
 
-RDB creation defaults to embedding a checksum-verified native PFS3AIO
-handler. The package contains unmodified upstream normal and largefile
-handlers, custom wrappers, native Amiga tools and guides under
-`/usr/lib/amidisk/handlers`. See PROVENANCE.md and LICENSE in that directory.
-This product includes software developed by Michiel Pelt. An emulator
-expert may explicitly choose the external-handler option; a hardware
-image requires an embedded handler. A bootable flag does not install an
-OS. No ROMs are included. Do not enable indexed directories with
-setindexing: the new indexed format is not supported for writing.
-
-AmiDisk image verification checks both the core and independent checker,
-and validates embedded handler chain structure at creation. These are
-not proof that a native Amiga handler can mount or boot every generated
-image. The optional `tests/toolbox_native.py` smoke test independently
-extracts the RDB handler and uses 68k emulation to check root access,
-native file write/read, and PFS2 large-file mode. A separate local native
-64-bit DOS packet test read across 4 GiB in a Linux-created file. This
-does not substitute for Amiberry/AmigaOS 3.2 application and boot tests. Existing image conversion/handler installation is not certified;
-preserve originals and prefer creating a fresh image then copying files.
-
-**Stop the emulator first** even for read-only access. Always eject before
-resuming emulation. Write only to disposable or verified-backed-up HDFs.
-Sparse HDFs still need room for growth, journal and backup. Large copy and
-truncate operations can be expensive. Use a fresh filename for restore;
-retain pending undo journals and recover the original inode in place.
-
-AmiDisk Toolbox does not create a full-image backup when you enable writes.
-Make and verify your own backup first, or use a disposable copy; the **Backups**
-button opens the configured folder for manual backup management. The writable
-mount still uses the transaction journal for interrupted-write recovery. The
-standalone FUSE CLI retains its separate `--backup-dir` option.
-
-## Indexed directory profiles (experimental)
-
-PFS3 indexed roots can use standard or large-file geometry. The Linux reader
-walks native directory chains; host mutations journal a repacked directory
-with its index cleared, allowing the native handler to reindex it. This is
-compatibility support, not an optimized Linux B-tree lookup. Only RDB emulator
-images with verified indexing-capable handlers are offered in the creator.
-Do not use older handlers or concurrently mount the same image in Linux and
-AmigaOS. Work on disposable or independently backed-up copies.
-
-## Release status
-
-**Experimental development build based on RC3. Stop using RC2 for writes.** A Linux name containing a
-colon could silently truncate or overwrite a different file. Structural
-checks can miss this. Compare affected files against known-good backups.
-Unmount before upgrading and restart any applications with embedded copies.
-RC3 rejects colon-containing FUSE names with EINVAL. Use slash paths in
-the CLI. The core also accepts an initial colon or a matching volume qualifier.
-
-RC2 test history follows.  The new range API supports incremental writes beyond
-128 MiB. A synthetic 512 MiB file passed the callback test on Debian 13 amd64.
-A production driver build and partition probe passed locally. The Linux CI
-mount job passed a 144 MiB copy and checksum after remount. See
-[release notes](RELEASE-NOTES.md) for test scope and remaining qualification.
-
-Read-only remains the default. Treat writes as experimental and use disposable
-or verified-backed-up HDF copies. Passing these tests does not certify arbitrary
-images, faulty hardware, or physical power-loss recovery.
-
-## What changed
-
-* Core public filesystem mutations stage their changes, publish a durable undo
-  journal, apply them to the locked image, then commit. Failed staging changes
-  nothing. Failed commits roll back or refuse further access pending recovery.
-* FUSE open descriptors now share file state. Renaming a file or its parent
-  updates the linked object; unlink/replacement detaches old descriptors instead
-  of resurrecting their pathname. Replacement rename is one transaction.
-* Writes commit synchronously before reporting success. Release has no delayed,
-  unreportable final save. Append, truncate and size/data visibility are fixed.
-* The library owns the image lock, so pfs3rw, pfs3tool and FUSE cooperate. Writers
-  take an exclusive lock; readers share a read lock. Path/inode checks reject
-  symlink and hardlink image aliases. This does not force an emulator or old
-  third-party tool to honour the lock.
-* The laboratory formatter refuses to overwrite an existing pathname.
-* Shared-library ABI is now **libpfs3.so.1**. Rebuild consumers against the supplied
-  header; do not substitute this for libpfs3.so.0 or for an embedded DOpen copy.
-
-## Build and test on Debian / Raspberry Pi OS Trixie
-
-Run from this extracted directory as your normal desktop user:
+### Build from source
 
 ```sh
-sudo apt install dpkg-dev build-essential pkgconf libfuse3-dev fuse3 python3
+git clone --branch dev/0.19-indexed https://github.com/das-portal/LibPFS3.git
+cd LibPFS3
+sudo apt install git dpkg-dev build-essential pkgconf libfuse3-dev fuse3 python3 fonts-dejavu-core
+# Ubuntu 24.04 / elementary OS:
+sudo apt install python3-pyqt5 python3-pyqt5.qtsvg
+# OR Debian 13 / Raspberry Pi OS Trixie:
+# sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg
 ./build-and-test.sh
 ```
 
-The script builds the real FUSE executable, runs the old core regression suite,
-runs the new callback/transaction/locking regressions, and attempts a real mount
-using only a newly-created synthetic test image. It then builds a Debian package
-in `dist/`, using the machine's actual shared-library dependencies. It does NOT
-install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.19.0-dev1-*.zip` is produced even on a failure. A missing FUSE
-kernel device is explicitly reported as SKIP, never as a passing mount test.
+Run as your normal user. The script uses synthetic test images, attempts an actual FUSE mount, and builds a local DEB in `dist/` plus a diagnostics ZIP. It installs nothing and does not change emulator settings. A skipped mount test (no usable FUSE kernel device) is **not** a mounted-filesystem pass. Read the output before installing the locally built matching DEB with `sudo apt install ./dist/fusepfs3_*.deb` (ensure only one package is present).
 
-After a successful mounted test, installation is a separate deliberate step:
-
-```sh
-sudo apt install ./dist/fusepfs3_0.19.0~dev1-1_amd64.deb
-```
-
-Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM
-binary is included. The source-only/library tests do not require FUSE headers:
+For core-only development without FUSE headers:
 
 ```sh
 make core
 make test-core safety-test large-test
 ```
 
-`tests/shim` is for callback tests only. Never add it to production include paths.
-The safety suite builds the included independent checker and uses it for every
-recovered outcome. A checker path can also be supplied explicitly using
-`PFS3_INDEPENDENT_CHECKER=/absolute/path/to/pfs3check make safety-test`.
+## Quick start: create a new Amiga drive
 
-## Working with images
+1. Open **AmiDisk Toolbox** from your applications menu or run `amidisk-toolbox`.
+2. Click **New HDF**. Choose a new filename (existing images are not overwritten), capacity and the **Emulator** profile for Amiberry/AmiKit. A regular RDB image is the usual choice; raw single-partition images are for advanced workflows.
+3. Choose a filesystem profile (see below). Add and name partitions as needed, and select bootable only if appropriate. The default RDB layout embeds a checksum-verified compatible native PFS3AIO handler. Keep that default unless you know your emulator's external-handler configuration.
+4. Finish the wizard. Select the desired partition and **Verify**. Repeat for every partition you want to use.
+5. With the emulator closed, select **Read & write**, click **Mount** and confirm the manual-backup warning. Drop files or directories into the Toolbox, or **Open in file manager** and copy them into the mounted partition. Double-click directories to browse; double-click `..` to go up. Keep Amiga `.info` companions with their files.
+6. Close any file manager windows/programs using the mounted volume, click **Unmount**, wait until it is unmounted and verify the partition again. Then attach the HDF to your emulator as a hard drive, with an appropriate compatible native handler and the correct RDB configuration. For booting, you must supply and install your own licensed AmigaOS files and compatible ROMs. A bootable flag alone does not install an operating system.
 
-First stop the emulator and unmount any other instance using the same HDF.
-An emulator and this driver must NOT independently access a changing raw image:
-not even a Linux read-only mount is a coherent snapshot of an actively written
-emulator image. Use a clean ownership hand-off or a consistent offline copy.
+To open an existing HDF, stop the emulator, make a verified offline copy, then choose **Open HDF** or drop the copy into the Toolbox. Read-only is the default. **Backups** opens a configurable folder for your manual backups; it does not create or restore a backup automatically. The UI uses ordinary mouse/keyboard navigation rather than a separate application shortcut bank.
 
-Probe, then use the partition index printed by the probe (RDB indices are
-one-based; raw images need no partition argument):
+## Which filesystem profile should I choose?
+
+| Toolbox profile | Individual file limit (format) | Intended use |
+|---|---:|---|
+| Classic PFS1 | 4 GiB − 1 byte | Recommended starting point; standard compatibility, even for large partitions |
+| Large-file PFS2 (experimental) | 512 GiB − 1 byte | Explicit large-file mode, 4096-byte filesystem blocks on 512-byte RDB sectors |
+| Indexed PFS3 (experimental) | 4 GiB − 1 byte | Native indexed directories, standard geometry |
+| Indexed PFS3 + large files (experimental) | 512 GiB − 1 byte | Native indexes plus large-file geometry |
+
+These are format limits, not guarantees that a file that large fits on a given volume. The creator currently caps emulator HDFs at 64 GiB and the Real Amiga profile at 4 GiB; a large partition by itself does **not** require PFS2. Older AmigaDOS applications may fail above 2 GiB; large-file access requires compatible 64-bit DOS packets. Indexed creation is restricted to RDB emulator images with verified indexing-capable handlers. Linux currently repacks and clears the touched directory's native index during a journalled mutation, allowing the compatible Amiga handler to rebuild it; this is not a Linux B-tree performance optimisation. Do not use an older incompatible handler or manually switch indexing on arbitrary existing volumes. Prefer creating a fresh image and copying files instead of converting valuable existing images.
+
+The bundled normal and large-file PFS3AIO handlers, custom wrappers, native tools and guides are documented in [handler provenance](gui/handlers/PROVENANCE.md). No ROMs or operating system are included. Real hardware and broad native application compatibility still need testing.
+
+## Command-line reference
+
+Installed commands are on your PATH; from a source build use `./` before each. Probe an offline image first. RDB partition indices are one-based, as shown by the probe. For raw volumes omit the partition selection (`pfs3tool` also accepts `--raw`).
 
 ```sh
-./fusepfs3 --probe Work-copy.hdf
+fusepfs3 --probe Work-copy.hdf
+pfs3tool partitions Work-copy.hdf
+pfs3tool info Work-copy.hdf --partition 1
+pfs3tool ls Work-copy.hdf / --partition 1
+pfs3tool tree Work-copy.hdf / --partition 1
+```
+
+Mount a partition read-only:
+
+```sh
 mkdir -p "$HOME/mnt/work"
-./fusepfs3 Work-copy.hdf "$HOME/mnt/work"
-# In another terminal, after finishing:
+fusepfs3 --partition 1 Work-copy.hdf "$HOME/mnt/work"
+# In another terminal, after closing open files and directories:
 fusermount3 -u "$HOME/mnt/work"
 ```
 
-The mount runs in the foreground. To mount a backed-up copy writable:
+The helper runs in the foreground. To mount an independently backed-up disposable copy writable, use:
 
 ```sh
-mkdir -p "$HOME/HDF-backups"
-./fusepfs3 --read-write --backup-dir "$HOME/HDF-backups" \
-  Work-copy.hdf "$HOME/mnt/work"
+fusepfs3 --partition 1 --read-write --no-backup Work-copy.hdf "$HOME/mnt/work"
+# Copy files normally, close applications and unmount as above.
 ```
 
-`--no-backup` is only for disposable copies. The direct pfs3rw CLI does not make
-an automatic backup. `pfs3rw verify` and `cat` now open read-only.
+The standalone CLI can instead make a full-image backup using `--read-write --backup-dir "$HOME/HDF-backups"` (create that directory first). The GUI and DOpen deliberately skip this extra copy. Direct `pfs3rw` commands do not make one either.
 
-## Undo journal and recovery - IMPORTANT
-
-A sibling file such as `Work-copy.hdf.pfs3-undo` is intentional. Zero bytes means
-clean; a nonempty journal means recovery may be required. **Do not delete it,
-rename/move the image, or hand that image to Amiberry while recovery is pending.**
-The journal is bound to the original device/inode/size, not merely its filename.
-Copying an unrecovered image/journal pair elsewhere is not an automatic recovery
-method; preserve the originals. A corrupt/wrong-identity journal fails closed.
-
-With every mount/emulator closed, explicitly recover the original image:
+Run direct commands only on unmounted images, with no emulator accessing them. For example, on a disposable RDB test image:
 
 ```sh
-./pfs3rw recover Work-copy.hdf
-./pfs3tool verify Work-copy.hdf
+pfs3rw mkdir Work-copy.hdf /Transfer --partition 1
+pfs3rw put Work-copy.hdf ./example.txt /Transfer/example.txt --partition 1
+pfs3rw cat Work-copy.hdf /Transfer/example.txt --partition 1
+pfs3tool extract Work-copy.hdf /Transfer/example.txt ./extracted.txt --partition 1
+cmp ./example.txt ./extracted.txt
 ```
 
-Recovery handles interrupted transactions made by this version; it is NOT a
-general repair tool for an HDF already damaged by an older writer.
+| Tool | Commands |
+|---|---|
+| `fusepfs3` | `--probe`, read-only (default), `--read-write`, `--backup-dir`, `--no-backup`, `--partition N`, `--version` |
+| `pfs3tool` (read-only) | `partitions`, `info`, `ls`, `tree`, `verify`, `extract`; also supports partition name or raw selection |
+| `pfs3rw` | `mkdir`, `put`, `cat`, `append`, `truncate`, `mv`, `rm` (optional recursive), `comment`, `protect` (hex byte), `verify`, `recover`, laboratory raw `format` |
 
-Writable opens also recover before parsing the volume. A writable mount backs up
-the recovered image, so recovery can occur before that mount creates a new backup;
-retain the previous backup and original image/journal. Read-only opens refuse
-pending recovery. Recovery first validates the entire journal and is restartable
-if it is interrupted. The recovery command verifies the selected/default volume;
-for an HDF with multiple partitions, inspect/verify each relevant partition too.
-This is host-side recovery, NOT the Amiga PFS3 filesystem's own transaction format.
+Run each command without arguments for usage. Prefer the Toolbox wizard for new RDB emulator HDFs. Use slash paths in the CLI, not Linux filenames containing a colon.
 
-## Intentional limits
+## Verification and interrupted writes
 
-The FUSE and streaming CLI use 64-bit offsets with a volume-specific file
-size limit. Large-file PFS2 support is experimental. The boundary test creates
-disposable images, tests 2 GiB/4 GiB offsets, and checks rename, metadata,
-truncate and independent structure verification. See CI for actual results. Use 128–256 KiB requests to
-`pfs3_write_range` and `pfs3_read_range` on an existing regular file.
-Each write commits separately. A failed copy can leave a valid prefix.
-A single very large truncate or seek beyond EOF can still exceed the journal
-budget because the gap must be zero-filled. Unlinking or replacing an open
-file requires enough temporary host space for its contents.
+The Toolbox **Verify** runs both the library traversal checker and the independent structural checker on the selected unmounted partition. A clean structure does not prove that file contents match what you intended to copy; compare files or checksums separately. The lightweight `pfs3tool verify` alone can miss malformed native index pointers, so use both checkers.
 
-`pfs3rw put` stages inputs over 16 MiB in a new root file before replacing
-the destination. Leave room for both files. A crash can leave an
-`lp3-*.tmp` file. Check recovery and contents before removing it. The CLI
-`cat` command streams output. The whole-file C API requires bounded inputs; CLI append inputs are capped at 16 MiB. Use streaming put for larger complete files. Non-format pfs3rw commands accept a final --partition INDEX. Transactions permit at most 128 MiB of
-touched 4 KiB pages (including metadata), using up to roughly 256 MiB of paired
-page buffers, in addition to other file/cache allocations. Operations exceeding
-these limits fail instead of bypassing recovery. Keep free space next to the HDF
-for the journal and backup. The backing filesystem must support flock, rename,
-file fsync and directory fsync; local Linux storage is the intended environment.
+```sh
+pfs3tool verify Work-copy.hdf --partition 1
+pfs3rw verify Work-copy.hdf --partition 1
+/usr/lib/amidisk/pfs3check --partition 1 Work-copy.hdf
+```
 
-PFS3 large-file/rollover and special link semantics are not qualified. Exchange
-rename is unsupported. The core API requires caller-side serialization; the
-FUSE adapter provides it. Historical test-only tools such as pfs3probe, pfs3compat
-and pfs3beta are retained for reproducibility, NOT recommended production writers.
-Their direct legacy/staged-copy paths are not covered by the new in-place journal
-protocol; install-runtime installs only fusepfs3, pfs3tool and pfs3rw.
+For source builds the independent checker is at `extras/pfs3check-0.15.0/build/pfs3check`. Check every relevant partition; raw volumes use `--raw` for the independent checker.
 
-Historical qualification documents describe 0.14.0, not certification of this
-release. Original licences and attribution remain in LICENSE and NOTICE.
+A sibling `Work-copy.hdf.pfs3-undo` file is intentional. Zero bytes means clean; a nonempty journal may require recovery. **Do not remove it, move or rename the image, or give the image to Amiberry while recovery is pending.** The journal is bound to the original device/inode/size. Keep the original pair and previous backup. With every mount and emulator closed, recover the original in place:
+
+```sh
+pfs3rw recover Work-copy.hdf
+```
+
+Then run both checkers for all relevant partitions, and check your data against the previous backup before using the image. A writable open can recover a pending transaction before mounting; read-only opens refuse pending recovery. Recovery is for interrupted transactions made by compatible LibPFS3 versions; it is not a general PFS disk repair utility. Never delete the journal to bypass an error.
+
+## Safety, limitations and testing
+
+- Stop all emulator and other image access before any Linux mount or mutation. Cooperative file locking does not force other emulators or tools to honour it. Eject before resuming the emulator.
+- Keep your own verified backup (or use a disposable copy). Sparse images still need host space for growth, journal, temporary files and backups; local storage supporting flock, rename and fsync is intended.
+- The library stages individual transactions before durable commit. A multi-file copy can still fail partway through. Large writes/truncates can run out of journal budget; operations exceeding those limits fail rather than bypass recovery. Stream large input using `put`; CLI append is capped at 16 MiB. Transactions permit at most 128 MiB of touched 4 KiB pages (including metadata), using roughly 256 MiB of paired page buffers. A large replacement may need temporary space for both files; interrupted streamed puts can leave an `lp3-*.tmp` file. Verify recovery and contents before removing it. Unlink/replacement of an open file may require enough temporary host space for its contents.
+- No guarantee for arbitrary pre-existing or damaged images, power-loss hardware, special link/rollover semantics or exchange rename. ADF and other filesystems are outside scope. **Stop using RC2 for writes**: the colon-path overwrite defect was fixed in RC3, but old affected images require comparison to known-good backups.
+- The tested 0.19.0-dev1 commit is [013535b](https://github.com/das-portal/LibPFS3/commit/013535b74a48656fb3b0a0277fd95b6938e922ed). Six GitHub CI jobs passed, including actual Linux FUSE mounted regressions, handler emulation, large-file boundaries and package tests. Independent qualification exercised 80,000 four-profile mixed operations, 104,000 core operations, recovery fault cases and native indexed-directory interoperability using the 68k handler. No production corruption was found in those tests. Genuine existing AmiKit/Amiberry images, actual native applications above 4 GiB, long mounted soaks and real hardware still need field validation.
+
+Beta testers: start with a small disposable HDF, copy known files in/out, unmount, compare checksums, verify all partitions and try the native emulator handoff. Report the OS, architecture, exact version, filesystem profile, image layout/size, relevant logs and reproduction steps. Share only disposable fixtures, never private or licensed contents.
+
+## For developers / forks
+
+- `src/pfs3.h`: public API; `src/pfs3.c`, `pfs3_write.c`, `pfs3_transaction.c`: core reader, writer and transaction handling. Shared ABI is `libpfs3.so.1`; rebuild consumers against the matching header.
+- `src/fusepfs3.c`: production FUSE helper. The core requires caller-side serialization; the helper provides it. Use bounded ranges (128–256 KiB) with the range API. Do not put the callback-test shim into production builds.
+- `gui/`: Qt Toolbox and image creator; `gui/handlers/`: native handlers and provenance.
+- `extras/pfs3check-0.15.0/`: independent structural checker. `tests/`: synthetic, fault-recovery, profile, mounted and native-handler regressions. Historical diagnostic writers are not production tools.
+- See [transaction design](docs/TRANSACTIONS.md), [indexed design](docs/INDEXED-PFS3-PLAN.md), [qualification notes](docs/QUALIFICATION-SUMMARY.md) and [CI workflow](.github/workflows/build.yml). Older qualification documents describe earlier versions, not current certification.
+- Fork and develop in your own branch. Keep tests reproducible on disposable images, preserve failing fixtures and check both structural integrity and expected file bytes. Contributions and issue reports are welcome, but maintenance is best effort.
+
+## Licence and attribution
+
+This product includes software developed by Michiel Pelt. See [LICENSE](LICENSE), [original PFS3 licence](LICENSE-PFS3-ORIGINAL), [NOTICE](NOTICE) and [native handler provenance](gui/handlers/PROVENANCE.md) for terms and redistribution requirements. Preserve the required notices and attribution in any fork or redistributed build.
