@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 ROOT=$PWD
-OUT=$(mktemp -d "$ROOT/diagnostics-0.18.0-dev1-XXXXXX")
+OUT=$(mktemp -d "$ROOT/diagnostics-0.18.0-dev2-XXXXXX")
 exec > >(tee "$OUT/session.log") 2>&1
 finish() {
     status=$?

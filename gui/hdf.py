@@ -204,7 +204,9 @@ def rdb(f, rows, code, version, first_device, profile):
         write(fs, header)
         for n, i in enumerate(range(0, len(code), 492), fs+1):
             segment = block(b'LSEG', n+1 if n<last else END)
-            segment[20:] = code[i:i+492].ljust(492, b'\0')
+            payload = code[i:i+492]
+            longs(segment, 4, 5 + len(payload)//4)
+            segment[20:20+len(payload)] = payload
             write(n, segment)
     return environments
 
@@ -241,8 +243,9 @@ def verify_rdb(path, rows, code, version):
                 raise ValueError('RDB filesystem header has the wrong DOS type, version, or load fields.')
             segment = fs[18]
             for offset in range(0, len(code), 492):
-                header, data = read(segment, b'LSEG', 128)
-                if data[20:] != code[offset:offset+492].ljust(492, b'\0'):
+                payload = code[offset:offset+492]
+                header, data = read(segment, b'LSEG', 5 + len(payload)//4)
+                if data[20:] != payload.ljust(492, b'\0'):
                     raise ValueError('RDB embedded handler payload differs from the selected executable.')
                 segment = header[4]
             if segment != END:

@@ -20,7 +20,7 @@ case "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" in
     noble) GUI_DEPS="python3-pyqt5, python3-pyqt5.qtsvg"; SUFFIX="+ubuntu24.04" ;;
     *) GUI_DEPS="python3-pyside6.qtwidgets, python3-pyside6.qtsvg, qt6-qpa-plugins, qt6-svg-plugins"; SUFFIX="" ;;
 esac
-VERSION="0.18.0~dev1-1${SUFFIX}"
+VERSION="0.18.0~dev2-1${SUFFIX}"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: fusepfs3

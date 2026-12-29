@@ -50,6 +50,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf
       - run: make -j2 fusepfs3 pfs3rw pfs3tool tests/largefile-boundaries extras/pfs3check-0.15.0/build/pfs3check
       - run: python3 tests/run_largefile_boundaries.py --mount
+  native-handler-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev libfuse2t64 pkgconf python3-venv
+      - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
+      - run: |
+          python3 -m venv /tmp/pfs3-native
+          /tmp/pfs3-native/bin/pip install 'amifuse==1.0.1' 'amitools[vamos]==0.9.1' 'machine68k==0.5.2' 'greenlet==3.5.6' 'fusepy==3.0.1'
+          /tmp/pfs3-native/bin/python tests/toolbox_native.py
   ubuntu-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

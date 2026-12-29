@@ -1,4 +1,4 @@
-# libPFS3 / FUSEpfs3 0.18.0-dev1
+# libPFS3 / FUSEpfs3 0.18.0-dev2
 
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
@@ -40,7 +40,11 @@ setindexing: the new indexed format is not supported for writing.
 AmiDisk image verification checks both the core and independent checker,
 and validates embedded handler chain structure at creation. These are
 not proof that a native Amiga handler can mount or boot every generated
-image. Existing image conversion/handler installation is not certified;
+image. The optional `tests/toolbox_native.py` smoke test independently
+extracts the RDB handler and uses 68k emulation to check root access,
+native file write/read, and PFS2 large-file mode. A separate local native
+64-bit DOS packet test read across 4 GiB in a Linux-created file. This
+does not substitute for Amiberry/AmigaOS 3.2 application and boot tests. Existing image conversion/handler installation is not certified;
 preserve originals and prefer creating a fresh image then copying files.
 
 **Stop the emulator first** even for read-only access. Always eject before
@@ -100,13 +104,13 @@ runs the new callback/transaction/locking regressions, and attempts a real mount
 using only a newly-created synthetic test image. It then builds a Debian package
 in `dist/`, using the machine's actual shared-library dependencies. It does NOT
 install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.18.0-dev1-*.zip` is produced even on a failure. A missing FUSE
+A `diagnostics-0.18.0-dev2-*.zip` is produced even on a failure. A missing FUSE
 kernel device is explicitly reported as SKIP, never as a passing mount test.
 
 After a successful mounted test, installation is a separate deliberate step:
 
 ```sh
-sudo apt install ./dist/fusepfs3_0.18.0~dev1-1_amd64.deb
+sudo apt install ./dist/fusepfs3_0.18.0~dev2-1_amd64.deb
 ```
 
 Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM

@@ -1,4 +1,4 @@
-fusepfs3 (0.18.0~dev1-1) trixie; urgency=high
+fusepfs3 (0.18.0~dev2-1) trixie; urgency=high
 
   * Support 64 GiB emulator disks, WHDLoad presets and sparse backups.
   * Combine the 0.16 HDF formatter and 0.17 AmiDisk Toolbox preview.
