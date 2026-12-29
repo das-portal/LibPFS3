@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define PFS3_LINUX_VERSION "0.17.0-dev3"
+#define PFS3_LINUX_VERSION "0.18.0-dev1"
 
 #define PFS3_MAX_PARTITIONS 128
 #define PFS3_MAX_NAME 108
@@ -15,6 +15,8 @@
 
 #define PFS3_ID_PFS1 0x50465301u
 #define PFS3_ID_PFS2 0x50465302u
+#define PFS3_MAX_STANDARD_FILE_SIZE UINT64_C(0xffffffff)
+#define PFS3_MAX_LARGE_FILE_SIZE    UINT64_C(0x7fffffffff)
 
 #define PFS3_MODE_HARDDISK         0x00000001u
 #define PFS3_MODE_SPLITTED_ANODES  0x00000002u
@@ -89,7 +91,7 @@ struct pfs3_root_info {
     uint32_t blocks_free;
     uint32_t always_free;
     uint32_t roving;
-    uint32_t disksize_blocks;
+    uint32_t disksize_blocks; /* Logical blocks, normalized from the root size field. */
     uint32_t extension_block;
 };
 
@@ -165,6 +167,10 @@ bool pfs3_validate_file(struct pfs3_volume *volume,
 
 /* Experimental write API for disposable PFS1/PFS2 HDF copies.
  * Never write an image concurrently with Amiberry or another process. */
+/* A zero limit indicates an unsupported file-size format. */
+uint64_t pfs3_file_size_limit(const struct pfs3_volume *volume);
+bool pfs3_volume_write_supported(const struct pfs3_volume *volume,
+                                 struct pfs3_error *error);
 bool pfs3_lab_format(const char *path, uint64_t size_bytes, const char *volume_name,
                      struct pfs3_error *error);
 /* Exact ranges on an existing regular file. Serialize calls per volume.

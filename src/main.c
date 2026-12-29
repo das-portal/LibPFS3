@@ -216,7 +216,7 @@ static int command_info(const char *image_path, const struct pfs3_open_options *
     printf("Reserved block:        %" PRIu32 " bytes (%" PRIu32 " filesystem blocks)\n",
            volume.reserved_block_size, volume.reserved_cluster);
     printf("Root block cluster:    %u filesystem blocks\n", volume.root.root_cluster_blocks);
-    printf("Disk size field:       %" PRIu32 " blocks\n", volume.root.disksize_blocks);
+    printf("Volume logical blocks: %" PRIu32 " blocks\n", volume.root.disksize_blocks);
     printf("Free blocks:           %" PRIu32 "\n", volume.root.blocks_free);
     printf("Always-free reserve:   %" PRIu32 "\n", volume.root.always_free);
     printf("Reserved range:        %" PRIu32 "..%" PRIu32 "\n",
@@ -225,6 +225,8 @@ static int command_info(const char *image_path, const struct pfs3_open_options *
     printf("Anodes per block:      %" PRIu32 "\n", volume.anodes_per_block);
     printf("Indexes per block:     %" PRIu32 "\n", volume.indexes_per_block);
     printf("Root extension block:  %" PRIu32 "\n", volume.root.extension_block);
+    printf("File size format limit: %" PRIu64 " bytes\n", pfs3_file_size_limit(&volume));
+    printf("Large-file mode:       %s\n", volume.large_file ? "enabled" : "disabled");
     printf("Access mode:           read-only\n");
 
     pfs3_image_close(&image);

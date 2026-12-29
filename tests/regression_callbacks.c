@@ -172,7 +172,7 @@ int main(void)
     a.flags=O_WRONLY;CHECK(fs_open("/dest",&a)==0);char buffer[4];CHECK(fs_read(NULL,buffer,4,0,&a)==-EBADF);close_handle(&a);
     a.flags=O_RDWR;CHECK(fs_open("/dest",&a)==0);
     CHECK(fs_write(NULL,"x",1,-1,&a)==-EBADF);CHECK(fs_truncate(NULL,-1,&a)==-EINVAL);
-    CHECK(fs_write(NULL,"x",1,(off_t)MAX_FILE_SIZE,&a)==-EFBIG);close_handle(&a);
+    CHECK(fs_write(NULL,"x",1,(off_t)pfs3_file_size_limit(&fs.volume),&a)==-EFBIG);close_handle(&a);
     note("access mode, negative offset and buffer limits");
 
     seed("/threads","AAAA");pthread_t threads[4];struct worker workers[4];struct fuse_file_info handles[4];

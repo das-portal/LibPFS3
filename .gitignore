@@ -30,3 +30,5 @@ tests/transaction-faults
 *.pfs3-undo
 __pycache__/
 extras/*/build/
+
+/tests/largefile-boundaries

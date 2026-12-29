@@ -8,7 +8,7 @@ FUSE_CFLAGS ?= $(shell $(PKG_CONFIG) fuse3 --cflags 2>/dev/null)
 FUSE_LIBS ?= $(shell $(PKG_CONFIG) fuse3 --libs 2>/dev/null)
 OBJDIR = .obj
 LIB_OBJS = $(OBJDIR)/pfs3.o $(OBJDIR)/pfs3_write.o $(OBJDIR)/pfs3_transaction.o
-LIB_VERSION = 0.17.0
+LIB_VERSION = 0.18.0
 LIB_SONAME = libpfs3.so.1
 LIB_SHARED = libpfs3.so.$(LIB_VERSION)
 
@@ -125,6 +125,9 @@ install-runtime: fusepfs3 pfs3tool pfs3rw extras/pfs3check-0.15.0/build/pfs3chec
 	install -D -m 0755 gui/amidisk-toolbox $(DESTDIR)/usr/bin/amidisk-toolbox
 	install -D -m 0755 extras/pfs3check-0.15.0/build/pfs3check $(DESTDIR)/usr/lib/amidisk/pfs3check
 	install -m 0644 gui/*.py gui/*.svg $(DESTDIR)/usr/lib/amidisk/
+	cd gui/handlers && sha256sum -c SHA256SUMS
+	install -d $(DESTDIR)/usr/lib/amidisk/handlers
+	install -m 0644 gui/handlers/* $(DESTDIR)/usr/lib/amidisk/handlers/
 	install -D -m 0644 gui/amidisk.desktop $(DESTDIR)/usr/share/applications/amidisk.desktop
 	install -D -m 0644 gui/disk.svg $(DESTDIR)/usr/share/icons/hicolor/scalable/apps/amidisk.svg
 	install -D -m 0755 fusepfs3 $(DESTDIR)/usr/bin/fusepfs3
@@ -173,3 +176,8 @@ large-test: tests/large-callbacks
 
 tests/large-callbacks: tests/large.c tests/regression_callbacks.c src/fusepfs3.c $(CORE_SOURCES) src/pfs3.h src/pfs3_internal.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) -Itests/shim -DPFS3_TEST_HOOKS tests/large.c $(CORE_SOURCES) -pthread -o $@
+
+# Optional full 4 GiB boundary tests use fresh images supplied by the Python
+# test driver, never a user image. This is a callback test, not a mount.
+tests/largefile-boundaries: tests/largefile_boundaries.c tests/regression_callbacks.c src/fusepfs3.c $(CORE_SOURCES) src/pfs3.h src/pfs3_internal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) -Itests/shim -DPFS3_TEST_HOOKS tests/largefile_boundaries.c $(CORE_SOURCES) -pthread -o $@

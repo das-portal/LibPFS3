@@ -26,17 +26,35 @@ static void usage(const char *p)
         "  %s protect IMAGE PFS_PATH HEX_BYTE\n"
         "  %s verify IMAGE\n"
         "  %s cat IMAGE PFS_PATH\n"
-        "  %s recover IMAGE\n", p,p,p,p,p,p,p,p,p,p,p,p);
+        "  %s recover IMAGE\n"
+        "  Optional after any non-format command: --partition INDEX (RDB, one-based)\n", p,p,p,p,p,p,p,p,p,p,p,p);
 }
+
+static bool parse_u64(const char *text, uint64_t *result)
+{
+    char *end = NULL;
+    if (!text || !*text || *text == '-') return false;
+    errno = 0;
+    unsigned long long value = strtoull(text, &end, 0);
+    if (errno || !end || *end) return false;
+    *result = (uint64_t)value;
+    return true;
+}
+
+#define SMALL_INPUT_LIMIT (16u * 1024u * 1024u)
 
 static bool read_host(const char *path, uint8_t **data, size_t *size, struct pfs3_error *e)
 {
     FILE *fp = fopen(path, "rb");
-    long n;
+    off_t n;
     uint8_t *buf;
     if (!fp) { snprintf(e->message, sizeof(e->message), "cannot open '%s': %s", path, strerror(errno)); return false; }
-    if (fseek(fp, 0, SEEK_END) != 0 || (n = ftell(fp)) < 0 || fseek(fp, 0, SEEK_SET) != 0) {
+    if (fseeko(fp, 0, SEEK_END) != 0 || (n = ftello(fp)) < 0 || fseeko(fp, 0, SEEK_SET) != 0) {
         snprintf(e->message, sizeof(e->message), "cannot size '%s'", path); fclose(fp); return false;
+    }
+    if ((uint64_t)n > SMALL_INPUT_LIMIT) {
+        snprintf(e->message, sizeof e->message, "whole-file append/input limited to 16 MiB; use put for streaming");
+        fclose(fp); return false;
     }
     buf = malloc(n ? (size_t)n : 1u);
     if (!buf) { snprintf(e->message, sizeof(e->message), "out of memory"); fclose(fp); return false; }
@@ -53,6 +71,13 @@ static bool stream_put(struct pfs3_volume *v, const char *host, const char *path
 {
     FILE *in=fopen(host,"rb");
     if (!in) { snprintf(e->message,sizeof e->message,"open: %s",strerror(errno)); return false; }
+    uint64_t limit = pfs3_file_size_limit(v);
+    struct stat st;
+    if (fstat(fileno(in), &st) || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+        (uint64_t)st.st_size > limit) {
+        snprintf(e->message, sizeof e->message, "input is not a regular file or exceeds volume file size limit (%" PRIu64 " bytes)", limit);
+        fclose(in); return false;
+    }
     char tmp[64];
     snprintf(tmp,sizeof tmp,"/lp3-%lx.tmp",(unsigned long)getpid());
     bool ok=false;
@@ -67,8 +92,8 @@ static bool stream_put(struct pfs3_volume *v, const char *host, const char *path
     uint64_t offset=0;
     for (;;) {
         size_t n=fread(buf,1,sizeof buf,in);
-        if (ferror(in) || offset+n>INT32_MAX) {
-            snprintf(e->message,sizeof e->message,"input error or file exceeds 2 GiB minus one byte");
+        if (ferror(in) || offset > limit || (uint64_t)n > limit - offset) {
+            snprintf(e->message,sizeof e->message,"input error or file exceeds volume file size limit");
             goto cleanup;
         }
         if (!n) break;
@@ -89,11 +114,10 @@ done:
 }
 
 static bool open_volume(const char *path, struct pfs3_image *image, struct pfs3_volume *v,
-                        struct pfs3_error *e, bool writable)
+                        struct pfs3_error *e, bool writable, const struct pfs3_open_options *o)
 {
-    struct pfs3_open_options o = {0};
     if (!(writable ? pfs3_image_open_rw(image, path, e) : pfs3_image_open(image, path, e))) return false;
-    if (!pfs3_volume_open(v, image, &o, e)) { pfs3_image_close(image); return false; }
+    if (!pfs3_volume_open(v, image, o, e)) { pfs3_image_close(image); return false; }
     return true;
 }
 
@@ -108,23 +132,45 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--version") == 0) { puts("libPFS3 " PFS3_LINUX_VERSION); return 0; }
     if (argc < 3) { usage(argv[0]); return 2; }
     if (strcmp(argv[1], "format") == 0) {
-        unsigned long mb = argc > 3 ? strtoul(argv[3], NULL, 0) : 32;
+        uint64_t mb = 32;
+        if (argc > 5 || (argc > 3 && (!parse_u64(argv[3], &mb) || mb > UINT64_MAX/(1024u*1024u)))) {
+            fprintf(stderr, "error: invalid image size\n"); return 2;
+        }
         const char *name = argc > 4 ? argv[4] : "PFS3LAB";
         ok = pfs3_lab_format(argv[2], (uint64_t)mb * 1024u * 1024u, name, &e);
-        if (ok) printf("Created guarded LAB1 image: %s (%lu MiB)\n", argv[2], mb);
+        if (ok) printf("Created guarded LAB1 image: %s (%" PRIu64 " MiB)\n", argv[2], mb);
         goto done;
     }
+    struct pfs3_open_options o = {0};
+    if (argc >= 5 && !strcmp(argv[argc-2], "--partition")) {
+        uint64_t index;
+        if (!parse_u64(argv[argc-1], &index) || index < 1 || index > PFS3_MAX_PARTITIONS) {
+            fprintf(stderr, "error: invalid partition index\n");
+            return 2;
+        }
+        o.partition_set = true;
+        o.partition_index = (unsigned)index;
+        argc -= 2;
+    }
     bool writable = strcmp(argv[1], "verify") != 0 && strcmp(argv[1], "cat") != 0;
-    if (!open_volume(argv[2], &image, &v, &e, writable)) goto done;
+    if (!open_volume(argv[2], &image, &v, &e, writable, &o)) goto done;
+    if (writable && strcmp(argv[1], "recover") &&
+        !pfs3_volume_write_supported(&v, &e)) goto done;
     if (strcmp(argv[1], "put") == 0 && argc == 5) {
         struct stat st;
-        if (!stat(argv[3],&st) && st.st_size > (16<<20))
+        if (stat(argv[3],&st) || !S_ISREG(st.st_mode) || st.st_size < 0) {
+            snprintf(e.message, sizeof e.message, "input must be a readable regular file");
+        } else if ((uint64_t)st.st_size > pfs3_file_size_limit(&v)) {
+            snprintf(e.message, sizeof e.message, "input exceeds volume file size limit");
+        } else if (st.st_size > SMALL_INPUT_LIMIT)
             ok=stream_put(&v,argv[3],argv[4],&e);
         else if (read_host(argv[3], &data, &size, &e)) ok = pfs3_write_file(&v, argv[4], data, size, true, &e);
     } else if (strcmp(argv[1], "append") == 0 && argc == 5) {
         if (read_host(argv[3], &data, &size, &e)) ok = pfs3_append_file(&v, argv[4], data, size, &e);
     } else if (strcmp(argv[1], "truncate") == 0 && argc == 5) {
-        ok = pfs3_truncate_file(&v, argv[3], strtoull(argv[4], NULL, 0), &e);
+        uint64_t length;
+        if (parse_u64(argv[4], &length)) ok = pfs3_truncate_file(&v, argv[3], length, &e);
+        else snprintf(e.message, sizeof e.message, "invalid length");
     } else if (strcmp(argv[1], "mkdir") == 0 && argc == 4) {
         ok = pfs3_make_directory(&v, argv[3], &e);
     } else if (strcmp(argv[1], "rm") == 0 && (argc == 4 || argc == 5)) {

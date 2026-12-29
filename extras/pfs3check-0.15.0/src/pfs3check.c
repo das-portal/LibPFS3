@@ -46,7 +46,8 @@
 #define MODE_EXTROVING       0x00000200u
 #define MODE_LONGFN          0x00000400u
 #define MODE_LARGEFILE       0x00000800u
-#define MODE_KNOWN           0x00000fffu
+#define MODE_STORED_GEOM     0x00001000u
+#define MODE_KNOWN           0x00001fffu
 
 struct options {
     const char *image;
@@ -67,6 +68,7 @@ struct partition {
     char name[32];
     uint32_t dostype;
     uint32_t block_size;
+    uint32_t sector_size;
     uint64_t offset;
     uint64_t size;
 };
@@ -533,8 +535,13 @@ static int scan_rdb(struct checker *c, struct partition parts[MAX_PARTITIONS])
         parts[count].index = (unsigned)count + 1u;
         read_bstr(part + 36u, 32u, parts[count].name, sizeof(parts[count].name));
         parts[count].dostype = env[16];
-        parts[count].block_size = env[1] >= 128u && env[1] <= 16384u
-                                ? env[1] * 4u : rdb_size;
+        /* PART geometry is in physical sectors. Only filesystem addresses
+         * use the logical sector grouping from the DosEnvec. */
+        uint32_t group = env[4] ? env[4] : 1u;
+        parts[count].sector_size = rdb_size;
+        parts[count].block_size = env[1] == rdb_size / 4u &&
+                                  power_of_two(group) && group <= 4096u / rdb_size
+                                ? rdb_size * group : 0u;
         parts[count].offset = start_bytes;
         parts[count].size = size_bytes;
         ++count;
@@ -654,7 +661,17 @@ static bool select_partition(struct checker *c, const struct options *options)
         }
     }
     c->part = parts[selected];
+    if (!c->part.block_size) {
+        errorf(c, "invalid DosEnvec sector size or sectors per block");
+        return false;
+    }
     if (options->block_size_set) c->part.block_size = options->block_size;
+    else if (c->part.block_size > c->part.sector_size &&
+             !root_candidate(c, c->part.offset, c->part.size, c->part.block_size) &&
+             root_candidate(c, c->part.offset, c->part.size, c->part.sector_size)) {
+        /* Pre-v20 volumes could ignore SectorPerBlock. */
+        c->part.block_size = c->part.sector_size;
+    }
     if (!root_candidate(c, c->part.offset, c->part.size, c->part.block_size)) {
         errorf(c, "selected partition does not contain a recognised PFS3 root");
         return false;
@@ -789,7 +806,7 @@ static bool scan_index_block(struct checker *c, uint32_t index_sequence,
 static bool scan_anode_metadata(struct checker *c)
 {
     uint32_t i;
-    if (c->mode & MODE_SUPERINDEX) {
+    if (c->mode & MODE_EXTENSION) {
         uint8_t *extension = malloc(c->reserved_block_size);
         if (!extension) {
             errorf(c, "out of memory reading root extension");
@@ -806,7 +823,7 @@ static bool scan_anode_metadata(struct checker *c)
             free(extension);
             return false;
         }
-        for (i = 0u; i < 16u; ++i) {
+        for (i = 0u; (c->mode & MODE_SUPERINDEX) && i < 16u; ++i) {
             uint32_t super_block = be32(extension + 64u + (size_t)i * 4u);
             uint8_t *super;
             uint32_t slot;
@@ -844,7 +861,8 @@ static bool scan_anode_metadata(struct checker *c)
             free(super);
         }
         free(extension);
-    } else {
+    }
+    if (!(c->mode & MODE_SUPERINDEX)) {
         for (i = 0u; i < 99u; ++i) {
             uint32_t index_block = be32(c->root + 116u + (size_t)i * 4u);
             if (index_block && !scan_index_block(c, i, index_block)) return false;
@@ -875,9 +893,18 @@ static bool init_volume(struct checker *c)
     c->disksize_blocks = be32(root_header + 84u);
     c->extension_block = be32(root_header + 88u);
 
-    if (be32(boot) != c->disk_type ||
+    if ((be32(boot) != ID_PFS1 && be32(boot) != c->disk_type) ||
         (c->disk_type != ID_PFS1 && c->disk_type != ID_PFS2)) {
         errorf(c, "boot/root PFS identifiers are invalid or disagree");
+        return false;
+    }
+    if (!(c->mode & MODE_HARDDISK) ||
+        (c->disk_type == ID_PFS1 && (c->reserved_block_size > 1024u ||
+                                     (c->mode & MODE_LARGEFILE))) ||
+        ((c->mode & MODE_LARGEFILE) && !(c->mode & MODE_DIR_EXTENSION)) ||
+        ((c->mode & (MODE_SUPERINDEX | MODE_STORED_GEOM)) &&
+         (!(c->mode & MODE_EXTENSION) || !c->extension_block))) {
+        errorf(c, "inconsistent PFS root format, modes or extension");
         return false;
     }
     if (c->mode & ~MODE_KNOWN) {
@@ -891,7 +918,7 @@ static bool init_volume(struct checker *c)
         return false;
     }
     if (!power_of_two(c->reserved_block_size) || c->reserved_block_size < 512u ||
-        c->reserved_block_size > MAX_RESERVED_BYTES ||
+        c->reserved_block_size > 4096u ||
         c->reserved_block_size % c->fs_block_size || !c->root_cluster_blocks ||
         !mul_u64(c->root_cluster_blocks, c->fs_block_size, &span) ||
         span < 524u || span > MAX_RESERVED_BYTES) {
@@ -908,6 +935,36 @@ static bool init_volume(struct checker *c)
     c->reserved_count = (c->last_reserved - c->first_reserved + 1u) /
                         c->reserved_cluster;
     partition_blocks = c->part.size / c->fs_block_size;
+    /* disksize (unlike the bitmap) counts physical sectors. For raw
+     * volumes use the saved geometry, never guess a ratio from file size. */
+    if (c->mode & MODE_STORED_GEOM) {
+        uint8_t ext[340];
+        if (c->extension_block < c->first_reserved || c->extension_block > c->last_reserved ||
+            !part_read(c, (uint64_t)c->extension_block * c->fs_block_size, ext, sizeof(ext)) ||
+            be16(ext) != ID_EXT || be32(ext + 272u) < 10u) {
+            errorf(c, "missing stored DosEnvec in root extension");
+            return false;
+        }
+        uint32_t words = be32(ext + 276u), group = be32(ext + 288u);
+        if (!group) group = 1u;
+        if (words < 128u || words > 1024u || !power_of_two(words) ||
+            (uint64_t)words * 4u * group != c->fs_block_size ||
+            (c->part.sector_size && c->part.sector_size != words * 4u)) {
+            errorf(c, "stored geometry disagrees with logical or physical block size");
+            return false;
+        }
+        c->part.sector_size = words * 4u;
+    }
+    if (c->part.sector_size) {
+        uint32_t group = c->fs_block_size / c->part.sector_size;
+        if (!group || c->part.offset % c->fs_block_size ||
+            (c->mode & MODE_SIZEFIELD &&
+             (uint64_t)c->disksize_blocks * c->part.sector_size != c->part.size)) {
+            errorf(c, "root physical sector count or alignment disagrees with partition");
+            return false;
+        }
+        c->disksize_blocks /= group;
+    }
     if (!c->disksize_blocks || c->last_reserved == UINT32_MAX ||
         c->disksize_blocks > partition_blocks ||
         c->disksize_blocks <= c->last_reserved + 1u) {
@@ -1118,7 +1175,8 @@ static bool check_file(struct checker *c, uint32_t head, uint64_t size,
         current = next;
     }
     needed = (size + c->fs_block_size - 1u) / c->fs_block_size;
-    if (ok && total_blocks < needed) {
+    if (ok && (total_blocks < needed ||
+               ((c->mode & MODE_LARGEFILE) && total_blocks != needed))) {
         errorf(c, "file '%s' needs %" PRIu64 " blocks but its chain has %" PRIu64,
                path, needed, total_blocks);
         ok = false;
@@ -1127,22 +1185,19 @@ static bool check_file(struct checker *c, uint32_t head, uint64_t size,
     return ok;
 }
 
-static uint16_t extended_size_high(const uint8_t *entry, size_t size, size_t minimum)
+/* Reverse-packed extra fields. Bit 10 is the last known field, hence
+ * the first stored word when present. Reject truncation, extra words
+ * and unknown flags instead of interpreting them as a small file. */
+static bool check_extra_words(const uint8_t *extra, size_t bytes, uint64_t *size)
 {
-    uint16_t flags;
-    size_t cursor;
-    unsigned field;
-    if (size < minimum + 2u) return 0u;
-    flags = be16(entry + size - 2u);
-    cursor = size - 2u;
-    for (field = 0u; field <= 10u; ++field) {
-        if (flags & (1u << field)) {
-            if (cursor < minimum + 2u) return 0u;
-            cursor -= 2u;
-            if (field == 10u) return be16(entry + cursor);
-        }
-    }
-    return 0u;
+    if (bytes < 2u || (bytes & 1u)) return false;
+    uint16_t flags = be16(extra + bytes - 2u);
+    if (flags & ~0x07ffu) return false;
+    size_t words = 1u;
+    for (unsigned bits = flags; bits; bits &= bits - 1u) ++words;
+    if (words * 2u != bytes) return false;
+    if (flags & 0x0400u) *size |= (uint64_t)be16(extra) << 32;
+    return *size <= UINT64_C(0x7fffffffff);
 }
 
 static void names_destroy(struct name_list *list)
@@ -1225,8 +1280,11 @@ static bool check_entry(struct checker *c, const uint8_t *record, size_t record_
         errorf(c, "entry '%s/%s' base fields exceed its record", directory, name);
         return false;
     }
-    if ((c->mode & MODE_LARGEFILE) && (type == -3 || type == -4 || type == -16))
-        size |= (uint64_t)extended_size_high(record, record_size, minimum) << 32;
+    if ((c->mode & MODE_LARGEFILE) &&
+        !check_extra_words(record + minimum, record_size - minimum, &size)) {
+        errorf(c, "invalid large-file extension or size in '%s/%s'", directory, name);
+        return false;
+    }
     if (!name_add(c, names, name, directory)) return false;
     if (snprintf(path, sizeof(path), !strcmp(directory, "/") ? "/%s" : "%s/%s",
                  directory, name) >= (int)sizeof(path)) {
@@ -1459,7 +1517,11 @@ static bool scan_data_bitmap(struct checker *c)
             loaded_index_sequence = index_sequence;
         }
         bitmap_block = be32(index + 12u + (size_t)index_slot * 4u);
-        if (!bitmap_block || !mark_reserved(c, bitmap_block, "data bitmap", false) ||
+        if (!bitmap_block) {
+            errorf(c, "missing data bitmap at sequence %" PRIu64, sequence);
+            goto fail;
+        }
+        if (!mark_reserved(c, bitmap_block, "data bitmap", false) ||
             !reserved_read(c, bitmap_block, bitmap)) goto fail;
         if (be16(bitmap) != ID_BMBLK) {
             errorf(c, "block %" PRIu32 " has ID 0x%04x instead of BM",

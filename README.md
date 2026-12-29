@@ -1,63 +1,53 @@
-# libPFS3 / FUSEpfs3 0.17.0-dev3
+# libPFS3 / FUSEpfs3 0.18.0-dev1
 
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
 
-## AmiDisk Toolbox development preview
+## AmiDisk Toolbox 0.18 development preview
 
-The 0.16 image creator and 0.17 desktop interface ship together in the
-**fusepfs3** Debian 13 package. Download the matching Actions archive, extract
-it and open a terminal in the directory containing the package and SHA256SUMS.
+Download the installer for your distribution and architecture from the
+development branch Actions run. Ubuntu 24.04 (elementary OS 8) and Debian
+13 (amd64/arm64) have separately built packages.
 
-~~~sh
+```sh
 sha256sum -c SHA256SUMS
-sudo apt install "./fusepfs3_0.17.0~dev3-1_$(dpkg --print-architecture).deb"
+sudo apt install ./fusepfs3_*.deb
 amidisk-toolbox
-~~~
+```
 
-Use **New HDF** to choose a fresh filename and total size. RDB images reserve
-1 MiB and allow up to eight PFS3 partitions. Drag the dividers or enter sizes
-in MiB. The emulator image limit is 64 GiB. Raw images hold one volume. New files
-are sparse and need a host filesystem supporting hard links. Leave enough free
-space for growth, the undo journal and a full backup.
+Use **New HDF** and select a filesystem profile. Classic PFS1 is for
+standard Amiga compatibility. Large-file PFS2 is experimental and uses
+4096-byte logical blocks over 512-byte RDB sectors. A large partition does
+not require PFS2: a 64 GiB WHDLoad disk can use classic PFS1. The existing
+64 GiB image creation cap and 4 GiB real-hardware profile cap remain until
+larger layouts and real hardware are qualified. The format limits for
+individual files are 4 GiB minus one byte (standard) and 512 GiB minus one
+byte (explicit large-file mode; actual capacity is less). Older AmigaDOS
+applications may fail above 2 GiB, and large-file access requires compatible
+64-bit DOS packets. Native AmigaOS 3.2 application compatibility is not
+established by the Linux tests.
 
-For a separate games disk select **New HDF → WHDLoad data disk**. This
-sets 64 GiB and a single non-bootable WHDLoad partition starting at DH1.
-Choose a different free device number if DH1 is already in use. The default
-leaves about 60.3 GiB available after metadata and free-space reserves.
-A 32 GiB disk offers less than 30 GiB in some layouts. Keep a small boot
-disk and use a large-disk capable controller and filesystem handler in
-Amiberry. RDBs above 4 GiB use 16 heads and 128 sectors per track. This
-changes volume capacity only. Individual writes to files exceeding the
-driver's 2 GiB minus one byte file limit remain unsupported. The backup
-skips zero blocks on sparse-capable filesystems and still reads back and
-compares the whole image. Large images can take time to mount writable.
+RDB creation defaults to embedding a checksum-verified native PFS3AIO
+handler. The package contains unmodified upstream normal and largefile
+handlers, custom wrappers, native Amiga tools and guides under
+`/usr/lib/amidisk/handlers`. See PROVENANCE.md and LICENSE in that directory.
+This product includes software developed by Michiel Pelt. An emulator
+expert may explicitly choose the external-handler option; a hardware
+image requires an embedded handler. A bootable flag does not install an
+OS. No ROMs are included. Do not enable indexed directories with
+setindexing: the new indexed format is not supported for writing.
 
-The Real Amiga profile is capped at 4 GiB and prepares an experimental A1200 IDE **image file**.
-Provide your own trusted unpacked pfs3aio Hunk. A header and version check
-does not authenticate code. RDB geometry is 16 heads and 32 sectors per track
-with 512-byte sectors. Bootable sets a flag only. Install the OS separately.
-For an emulator, configure full-drive RDB mode or a raw partition as appropriate
-and supply a compatible filesystem if one is not embedded. No OS, ROM, handler
-or physical device writer is supplied. Neither AmigaOS interoperability nor
-real hardware boot has been qualified.
+AmiDisk image verification checks both the core and independent checker,
+and validates embedded handler chain structure at creation. These are
+not proof that a native Amiga handler can mount or boot every generated
+image. Existing image conversion/handler installation is not certified;
+preserve originals and prefer creating a fresh image then copying files.
 
-**Close the emulator first**, even for read-only browsing. Keep it closed
-until unmounted. Open HDF, choose the partition and mount. Double-click
-drawers to browse. Use Open in file manager to copy files out.
-To import, use a disposable copy, tick Read & write before mounting and
-confirm. Settings chooses the backup folder. Backups opens that folder.
-To restore, unmount and copy a known-good .bak to a **new** .hdf filename.
-Never overwrite a live image or discard an undo file.
-The importer refuses duplicates and symlinks. A failed batch can leave a
-partial copy. Check file contents independently. Close file manager windows
-and unmount before changing volumes or launching an emulator.
-
-Verify reads the selected unmounted volume with pfs3tool and pfs3check.
-It cannot prove files contain the intended bytes. Save original checksums
-for comparison. The desktop's recent image paths are stored in QSettings.
-For diagnostics, launch from a terminal and retain any error message.
-The CI mounted tests use disposable images exclusively.
+**Stop the emulator first** even for read-only access. Always eject before
+resuming emulation. Write only to disposable or verified-backed-up HDFs.
+Sparse HDFs still need room for growth, journal and backup. Large copy and
+truncate operations can be expensive. Use a fresh filename for restore;
+retain pending undo journals and recover the original inode in place.
 
 ## Release status
 
@@ -110,13 +100,13 @@ runs the new callback/transaction/locking regressions, and attempts a real mount
 using only a newly-created synthetic test image. It then builds a Debian package
 in `dist/`, using the machine's actual shared-library dependencies. It does NOT
 install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.17.0-dev3-*.zip` is produced even on a failure. A missing FUSE
+A `diagnostics-0.18.0-dev1-*.zip` is produced even on a failure. A missing FUSE
 kernel device is explicitly reported as SKIP, never as a passing mount test.
 
 After a successful mounted test, installation is a separate deliberate step:
 
 ```sh
-sudo apt install ./dist/fusepfs3_0.17.0~dev3-1_amd64.deb
+sudo apt install ./dist/fusepfs3_0.18.0~dev1-1_amd64.deb
 ```
 
 Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM
@@ -190,8 +180,10 @@ This is host-side recovery, NOT the Amiga PFS3 filesystem's own transaction form
 
 ## Intentional limits
 
-The FUSE driver serves ranges up to a file size of 2 GiB minus one byte.
-The largest tested file is 512 MiB. Use 128–256 KiB requests to
+The FUSE and streaming CLI use 64-bit offsets with a volume-specific file
+size limit. Large-file PFS2 support is experimental. The boundary test creates
+disposable images, tests 2 GiB/4 GiB offsets, and checks rename, metadata,
+truncate and independent structure verification. See CI for actual results. Use 128–256 KiB requests to
 `pfs3_write_range` and `pfs3_read_range` on an existing regular file.
 Each write commits separately. A failed copy can leave a valid prefix.
 A single very large truncate or seek beyond EOF can still exceed the journal
@@ -201,8 +193,7 @@ file requires enough temporary host space for its contents.
 `pfs3rw put` stages inputs over 16 MiB in a new root file before replacing
 the destination. Leave room for both files. A crash can leave an
 `lp3-*.tmp` file. Check recovery and contents before removing it. The CLI
-`cat` command streams output. The whole-file C API and CLI append still
-require bounded inputs. Transactions permit at most 128 MiB of
+`cat` command streams output. The whole-file C API requires bounded inputs; CLI append inputs are capped at 16 MiB. Use streaming put for larger complete files. Non-format pfs3rw commands accept a final --partition INDEX. Transactions permit at most 128 MiB of
 touched 4 KiB pages (including metadata), using up to roughly 256 MiB of paired
 page buffers, in addition to other file/cache allocations. Operations exceeding
 these limits fail instead of bypassing recovery. Keep free space next to the HDF

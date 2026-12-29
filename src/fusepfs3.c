@@ -48,7 +48,8 @@ struct file_node {
     struct pfs3_dir_entry entry;
     char path[PFS3_MAX_PATH];
     FILE *detached;
-    size_t size, refs;
+    uint64_t size;
+    size_t refs;
     bool linked;
 };
 struct open_file {
@@ -76,6 +77,8 @@ static int pfs_error(const struct pfs3_error *error)
     if (strstr(message, "no free") || strstr(message, "full") ||
         strstr(message, "allocation") || strstr(message, "not enough allocatable") ||
         strstr(message, "always-free reserve")) return -ENOSPC;
+    if (strstr(message, "file size limit") || strstr(message, "file too large") ||
+        strstr(message, "file size exceeds")) return -EFBIG;
     if (strstr(message, "too long")) return -ENAMETOOLONG;
     if (strstr(message, "read-only") || strstr(message, "writable")) return -EROFS;
     if (strstr(message, "out of memory")) return -ENOMEM;
@@ -122,7 +125,6 @@ static int lookup_locked(struct fusepfs3 *fs, const char *path,
     return 0;
 }
 
-#define MAX_FILE_SIZE ((size_t)INT32_MAX)
 
 static struct open_file *handle_of(const struct fuse_file_info *fi)
 {
@@ -153,13 +155,15 @@ static int node_for_path(struct fusepfs3 *fs, const char *path, struct file_node
     if (entry.type != -3) return -EOPNOTSUPP;
     n = find_node(fs, entry.anode);
     if (n) { *out = n; return 0; }
-    if (entry.size > MAX_FILE_SIZE) return -EFBIG;
+    /* Large values are never narrowed to size_t; the kernel supplies
+     * 64-bit offsets on both amd64 and arm64. */
+    if (entry.size > (uint64_t)INT64_MAX) return -EFBIG;
     n = calloc(1, sizeof(*n));
     if (!n) return -ENOMEM;
     if (!path || snprintf(n->path, sizeof(n->path), "%s", path) >= (int)sizeof(n->path)) {
         free(n); return -ENAMETOOLONG;
     }
-    n->size = (size_t)entry.size;
+    n->size = entry.size;
     n->entry = entry; n->linked = true;
     n->next = fs->files; fs->files = n;
     *out = n;
@@ -281,8 +285,8 @@ static int preserve(struct fusepfs3 *fs, struct file_node *n)
     char buf[65536];
     FILE *f = tmpfile();
     if (!f) return -errno;
-    for (size_t off=0; off<n->size;) {
-        size_t len = n->size-off < sizeof buf ? n->size-off : sizeof buf;
+    for (uint64_t off=0; off<n->size;) {
+        size_t len = n->size-off < sizeof buf ? (size_t)(n->size-off) : sizeof buf;
         if (!pfs3_read_range(&fs->volume,n->path,off,buf,len,&e) ||
             fwrite(buf,1,len,f)!=len) { fclose(f); return -EIO; }
         off += len;
@@ -299,7 +303,7 @@ static void finish_detach(struct file_node *n, int rc)
     else n->linked=false;
 }
 
-static void refresh_node(struct fusepfs3 *fs, struct file_node *n, size_t size)
+static void refresh_node(struct fusepfs3 *fs, struct file_node *n, uint64_t size)
 {
     n->size=size;
     n->entry.size=size;
@@ -308,7 +312,7 @@ static void refresh_node(struct fusepfs3 *fs, struct file_node *n, size_t size)
     if (n->linked && !lookup_locked(fs,n->path,&fresh,&root)) n->entry=fresh;
 }
 
-static int resize_node(struct fusepfs3 *fs, struct file_node *n, size_t size)
+static int resize_node(struct fusepfs3 *fs, struct file_node *n, uint64_t size)
 {
     struct pfs3_error e = {{0}};
     if (size==n->size) return 0;
@@ -374,7 +378,7 @@ static int fs_read(const char *path, char *buffer, size_t size, off_t offset,
     if (fs->image.poisoned) rc = -EIO;
     else if ((uint64_t)offset >= h->node->size) rc = 0;
     else {
-        if (size > h->node->size - (size_t)offset) size = h->node->size - (size_t)offset;
+        if ((uint64_t)size > h->node->size - (uint64_t)offset) size = (size_t)(h->node->size - (uint64_t)offset);
         if (size > (size_t)INT_MAX) size = (size_t)INT_MAX;
         struct pfs3_error e = {{0}};
         if (h->node->linked)
@@ -404,7 +408,8 @@ static int fs_write(const char *path, const char *buffer, size_t size, off_t off
     if (fs->image.poisoned) { rc = -EIO; goto done; }
     if (!size) goto done; /* A zero-byte write MUST NOT extend the file. */
     if (h->flags & O_APPEND) offset = (off_t)n->size;
-    if ((uint64_t)offset > MAX_FILE_SIZE || size > MAX_FILE_SIZE - (size_t)offset) {
+    uint64_t limit = pfs3_file_size_limit(&fs->volume);
+    if ((uint64_t)offset > limit || (uint64_t)size > limit - (uint64_t)offset) {
         rc = -EFBIG; goto done;
     }
     if (n->linked) {
@@ -417,7 +422,7 @@ static int fs_write(const char *path, const char *buffer, size_t size, off_t off
         if (wrote<0) { rc=-errno; goto done; }
         rc=(int)wrote;
     }
-    size_t end=(size_t)offset+(size_t)rc;
+    uint64_t end=(uint64_t)offset+(uint64_t)rc;
     refresh_node(fs,n,end>n->size ? end : n->size);
 done:
     pthread_mutex_unlock(&fs->mutex); return rc;
@@ -456,12 +461,12 @@ static int fs_truncate(const char *path, off_t size, struct fuse_file_info *fi)
     int rc = 0;
     if (fs->read_only) return -EROFS;
     if (size < 0) return -EINVAL;
-    if ((uint64_t)size > MAX_FILE_SIZE) return -EFBIG;
+    if ((uint64_t)size > pfs3_file_size_limit(&fs->volume)) return -EFBIG;
     if (h && (h->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
     pthread_mutex_lock(&fs->mutex);
     if (fs->image.poisoned) rc = -EIO;
     else if (!n) rc = node_for_path(fs, path, &n);
-    if (!rc) rc = resize_node(fs, n, (size_t)size);
+    if (!rc) rc = resize_node(fs, n, (uint64_t)size);
     if (n && !n->refs) drop_node(fs, n);
     pthread_mutex_unlock(&fs->mutex); return rc;
 }
@@ -882,7 +887,7 @@ static int probe_image(const char *path)
 static void usage(FILE *stream, const char *program)
 {
     fprintf(stream,
-        "FUSEpfs3 0.17.0-dev3 (libPFS3 0.17.0-dev3)\n"
+        "FUSEpfs3 " PFS3_LINUX_VERSION " (libPFS3 " PFS3_LINUX_VERSION ")\n"
         "Usage:\n"
         "  %s --probe IMAGE\n"
         "  %s [OPTIONS] IMAGE MOUNTPOINT\n"
@@ -928,7 +933,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--read-write") == 0) fs.read_only = false;
         else if (strcmp(argv[i], "--help") == 0) { usage(stdout, argv[0]); return 0; }
         else if (strcmp(argv[i], "--version") == 0) {
-            puts("FUSEpfs3 0.17.0-dev3 (libPFS3 0.17.0-dev3)"); return 0;
+            puts("FUSEpfs3 " PFS3_LINUX_VERSION " (libPFS3 " PFS3_LINUX_VERSION ")"); return 0;
         }
         else if (argv[i][0] != '-' && image == NULL) image = argv[i];
         else if (argv[i][0] != '-' && mountpoint == NULL) mountpoint = argv[i];
@@ -964,8 +969,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "error: %s\n", error.message);
         pfs3_image_close(&fs.image); return 1;
     }
-    if (!fs.read_only && (fs.volume.large_file || (fs.volume.root.options & PFS3_MODE_INDEXING))) {
-        fprintf(stderr, "error: this volume requires read-only access (large files or indexed directories)\n");
+    if (!fs.read_only && !pfs3_volume_write_supported(&fs.volume, &error)) {
+        fprintf(stderr, "error: this volume requires read-only access: %s\n", error.message);
         pfs3_image_close(&fs.image); return 1;
     }
     fuse_argc = 0;

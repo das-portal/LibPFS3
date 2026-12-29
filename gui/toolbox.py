@@ -196,6 +196,13 @@ class Wizard(QDialog):
             row.addWidget(b)
         self.hint = label('', 'muted')
         edit.addWidget(self.hint)
+        formats = panel(edit, horizontal=True, margin=0)
+        formats.addWidget(label('Filesystem profile'))
+        self.filesystem = QComboBox()
+        for key, title in hdf.PROFILES.items():
+            self.filesystem.addItem(title, key)
+        self.filesystem.currentIndexChanged.connect(self.filesystem_changed)
+        formats.addWidget(self.filesystem, 1)
         self.area = QVBoxLayout()
         edit.addLayout(self.area)
         self.add = button('＋   Add partition', self.append)
@@ -203,11 +210,18 @@ class Wizard(QDialog):
         row = panel(edit, horizontal=True, margin=0)
         row.addWidget(label('Filesystem handler'))
         self.handler = QLineEdit()
-        self.handler.setPlaceholderText('Optional pfs3aio for RDB')
+        self.handler.setPlaceholderText('Bundled pfs3aio')
         row.addWidget(self.handler, 1)
         self.pick = button('Browse…', self.choose)
         row.addWidget(self.pick)
-        self.advanced = label('512 B sectors  •  16 heads  •  32 sectors/track  •  MaxTransfer 0x1FE00\nMask 0x7FFFFFFE  •  PFS\\3  •  Boot priority 0', 'muted')
+        self.advanced = QWidget()
+        options = QVBoxLayout(self.advanced)
+        options.setContentsMargins(0, 0, 0, 0)
+        self.geometry = label('', 'muted')
+        options.addWidget(self.geometry)
+        self.external = QCheckBox('Expert: use an external handler configured in the emulator')
+        self.external.toggled.connect(self.filesystem_changed)
+        options.addWidget(self.external)
         self.more = button('▸   Advanced settings', lambda: self.advanced.setVisible(self.advanced.isHidden()), 'tool')
         edit.addWidget(self.more, 0, Qt.AlignLeft)
         edit.addWidget(self.advanced)
@@ -249,15 +263,36 @@ class Wizard(QDialog):
 
     def profile(self, real):
         self.hardware = real
-        self.handler.setPlaceholderText('Required   •   Select pfs3aio' if real else
-                                        'External' if self.raw else 'Optional pfs3aio for RDB')
+        if real:
+            self.filesystem.setCurrentIndex(0)
+            self.external.setChecked(False)
+        self.filesystem.setEnabled(not self.raw and not real)
+        self.external.setEnabled(not self.raw and not real)
         self.real.setChecked(real)
         self.emu.setChecked(not real)
         self.emu.setText(('○' if real else '◉')+'   Emulator')
         self.real.setText(('◉' if real else '○')+'   Real Amiga')
-        self.hint.setText('Amiga 1200   •   Internal IDE   •   Experimental image only, handler required'
-                          if real else 'Raw partition   •   Emulator supplies the filesystem' if self.raw
-                          else 'Amiberry / WinUAE   •   Supply pfs3aio here or in the emulator')
+        self.filesystem_changed()
+
+    def filesystem_changed(self):
+        if not hasattr(self, 'hardware'):
+            return
+        selected = self.filesystem.currentData()
+        large_files = selected == hdf.LARGE_FILE
+        self.hint.setText('Amiga 1200   •   Internal IDE   •   Up to 4 GiB'
+                          if self.hardware else 'Raw partition   •   Emulator supplies the filesystem' if self.raw
+                          else 'Emulation   •   64-bit file packets and a compatible handler required' if large_files
+                          else 'Emulation   •   Files up to 4 GiB minus one byte')
+        embed = not self.raw and not self.external.isChecked()
+        self.handler.setEnabled(embed)
+        self.pick.setEnabled(embed)
+        self.handler.setPlaceholderText('Bundled ' + hdf.HANDLERS[selected][0] if embed else 'External')
+        track = 128 if self.size.value() > hdf.HARDWARE_MIB else 32
+        logical = 4096 if large_files else 512
+        self.geometry.setText(f'512 B physical sectors  •  {logical} B filesystem blocks  •  16 heads  •  {track} sectors/track\n'
+                              'MaxTransfer 0x1FE00  •  Mask 0x7FFFFFFE  •  RDB DOS type PFS\\3')
+        for field in getattr(self, 'filesystem_labels', []):
+            field.setText('PFS2' if large_files else 'PFS1')
 
     def page(self, i):
         self.stack.setCurrentIndex(i)
@@ -295,34 +330,46 @@ class Wizard(QDialog):
                 if not self.raw and not games and total>=32:
                     first = (total+1)//4
                     self.rows = [['System', first, True], ['Work', total-first, False]]
-                for w in [self.real, self.pick, self.handler, self.more]:
-                    w.setEnabled(not self.raw)
+                self.more.setEnabled(not self.raw)
                 if self.raw:
                     self.advanced.hide()
                     self.handler.clear()
+                    self.filesystem.setCurrentIndex(0)
+                    self.external.setChecked(False)
                 large = self.size.value()>hdf.HARDWARE_MIB
                 self.real.setEnabled(not self.raw and not large)
                 self.real.setToolTip('4 GiB maximum for the hardware preview' if large else '')
-                self.advanced.setText(self.advanced.text().replace('128 sectors/track', '32 sectors/track')
-                                      .replace('32 sectors/track', '128 sectors/track' if large else '32 sectors/track'))
                 self.profile(False)
                 self.rebuild()
             self.page(1)
         elif i == 1:
             self.capture()
-            self.source = self.handler.text().strip() or None
-            if self.hardware and not self.source:
-                QMessageBox.warning(self, 'Handler required', 'Choose a trusted pfs3aio file.')
-                return
-            lines = [f'{self.dev(k)}    {name}    {size} MiB    PFS3    '+('Bootable' if boot else '')
+            self.external_source = self.external.isChecked()
+            self.source = None if self.external_source else self.handler.text().strip() or None
+            self.fs_profile = self.filesystem.currentData()
+            chosen = 'External emulator handler'
+            if not self.raw:
+                try:
+                    path, _, version = hdf.resolve_handler(
+                        self.fs_profile, self.source, self.external_source,
+                        required=self.hardware or self.fs_profile == hdf.LARGE_FILE or any(row[2] for row in self.rows))
+                except (OSError, ValueError) as exc:
+                    QMessageBox.warning(self, 'Filesystem handler', str(exc))
+                    return
+                if path:
+                    chosen = f'{path if self.source else "Bundled " + path.name} {version >> 16}.{version & 65535}'
+            kind = 'PFS2' if self.fs_profile == hdf.LARGE_FILE else 'PFS1'
+            lines = [f'{self.dev(k)}    {name}    {size} MiB    {kind}    '+('Bootable' if boot else '')
                      for k, (name, size, boot) in enumerate(self.rows)]
             self.details.setText(str(self.output)+'\n\n'+'\n'.join(lines)+'\n\nHandler   '+
-                                 (self.source or 'External')+'\n\nOnly embed code you trust. A boot flag does not install AmigaOS.\n'
+                                 chosen+'\n\nOnly embed code you trust. Check that your handler supports the selected profile.\n'
+                                 'A boot flag does not install AmigaOS.\n'
                                  'Experimental format. Test in an emulator before hardware use.')
             self.page(2)
         else:
             task(self, 'Formatting and checking all volumes…',
-                 lambda: hdf.create(self.output, self.rows, self.raw, self.source, self.hardware, self.first_device), self.accept)
+                 lambda: hdf.create(self.output, self.rows, self.raw, self.source, self.hardware, self.first_device,
+                                    profile=self.fs_profile, external_handler=self.external_source), self.accept)
 
     def reject(self):
         if not self.busy:
@@ -360,6 +407,7 @@ class Wizard(QDialog):
         for k, title in enumerate(['Device', 'Volume name', 'Size', 'File system', 'Bootable']):
             grid.addWidget(label(title, 'muted'), 1, k)
         self.fields = []
+        self.filesystem_labels = []
         for i, (name, size, boot) in enumerate(self.rows):
             self.split.addWidget(tile('', i))
             self.split.widget(i).setEnabled(False)
@@ -370,7 +418,9 @@ class Wizard(QDialog):
             flag.setEnabled(not self.raw)
             remove = button('−', lambda i=i:self.remove(i))
             remove.setEnabled(len(self.rows)>1)
-            for k, w in enumerate([label(f'{self.dev(i)}'), edit, spin, label('PFS3'), flag, remove]):
+            kind = label('PFS2' if self.filesystem.currentData() == hdf.LARGE_FILE else 'PFS1')
+            self.filesystem_labels.append(kind)
+            for k, w in enumerate([label(f'{self.dev(i)}'), edit, spin, kind, flag, remove]):
                 grid.addWidget(w, i+2, k)
             self.fields.append((edit, spin, flag))
             spin.editingFinished.connect(lambda i=i:self.resize_row(i))
@@ -574,12 +624,13 @@ class Toolbox(QWidget):
                 raise ValueError('Choose a regular image file.')
             parts = []
             for line in hdf.run(hdf.BIN/'fusepfs3', '--probe', path).splitlines():
-                idx, dev, kind, size = line.split('\t')
+                idx, dev, _, size = line.split('\t')
                 opts = ['--raw'] if idx=='raw' else ['--partition', str(int(idx))]
                 info = hdf.run(hdf.BIN/'pfs3tool', 'info', path, *opts)
                 data = dict(x.split(':', 1) for x in info.splitlines() if ':' in x)
                 free = (int(data['Free blocks'])-int(data['Always-free reserve']))*int(data['Filesystem block'].split()[0])
-                parts.append((idx, dev, data['Volume name'].strip(), int(size), free))
+                flavor = 'Large-file PFS2' if 'LARGEFILE' in data['Options'] else data['Root disk type'].split()[0]
+                parts.append((idx, dev, data['Volume name'].strip(), int(size), free, flavor))
             if not parts:
                 raise ValueError('No PFS3 volumes')
             total = path.stat().st_size
@@ -603,13 +654,13 @@ class Toolbox(QWidget):
         self.selected = i
         while self.parts.count():
             self.parts.takeAt(0).widget().deleteLater()
-        for k, (idx, dev, name, size, _) in enumerate(self.volumes):
+        for k, (idx, dev, name, size, _, _) in enumerate(self.volumes):
             b = tile(('' if idx=='raw' else dev+'   ')+name+'\n'+space(size/hdf.MIB), k, k==i)
             b.clicked.connect(lambda checked=False, k=k:self.select(k))
             self.parts.addWidget(b, max(1, size//1024))
-        self.idx, dev, name, size, free = self.volumes[i]
+        self.idx, dev, name, size, free, self.flavor = self.volumes[i]
         self.volume.setText(name+':')
-        self.free.setText('PFS3   •   '+space(free/hdf.MIB)+' available at open')
+        self.free.setText(self.flavor+'   •   '+space(free/hdf.MIB)+' available at open')
         self.status.setText('○  Unmounted')
         self.status.setStyleSheet('color:#505869')
         self.rw.setChecked(False)
@@ -712,7 +763,7 @@ class Toolbox(QWidget):
             for p in sorted((self.mount/self.folder).iterdir(), key=lambda x:x.name.lower()):
                 pic = icon('drawer') if p.is_dir() else self.style().standardIcon(QStyle.SP_FileIcon)
                 self.files.addItem(QListWidgetItem(pic, p.name))
-            self.free.setText('PFS3   •   '+space(shutil.disk_usage(self.mount).free/hdf.MIB)
+            self.free.setText(self.flavor+'   •   '+space(shutil.disk_usage(self.mount).free/hdf.MIB)
                               +' free    •    /'+'/'.join(self.folder.parts))
         except OSError as exc:
             self.note.setText(str(exc))

@@ -42,16 +42,15 @@ with tempfile.TemporaryDirectory() as d:
     disk = base/'dual.hdf'
     rejected(disk, rows+rows)
     rejected(disk, [('bad:name', 8, False)])
-    rejected(disk, rows, hardware=True)
+    rejected(disk, rows, hardware=True, external_handler=True)
     rejected(disk, rows, handler=__file__)
     undo = Path(str(disk)+'.pfs3-undo')
     undo.touch()
     rejected(disk, rows)
     undo.unlink()
-    # Synthetic container fixture, never executed.
-    fixture = base/'handler'
-    payload = (b'\0\0\x03\xf3$VER: pfs3aio 19.2\0'+bytes(range(256))*4).ljust(1100,b'\0')
-    fixture.write_bytes(payload)
+    # Use the checksum-qualified upstream executable, not a fake Hunk.
+    fixture = Path(hdf.HERE)/'handlers'/'pfs3aio'
+    payload = fixture.read_bytes()
     hdf.create(disk, [('System', 16, True), ('Work', 32, False)], handler=fixture, hardware=True)
     with disk.open('rb') as f:
         def block(n, tag):

@@ -1,7 +1,7 @@
 project(
   'libpfs3-linux',
   'c',
-  version: '0.17.0',
+  version: '0.18.0',
   default_options: [
     'c_std=c11',
     'warning_level=3',
@@ -18,7 +18,7 @@ libpfs3 = library(
   'pfs3',
   files('src/pfs3.c', 'src/pfs3_write.c', 'src/pfs3_transaction.c'),
   include_directories: inc,
-  version: '0.17.0',
+  version: '0.18.0',
   soversion: '1',
   install: true,
 )
