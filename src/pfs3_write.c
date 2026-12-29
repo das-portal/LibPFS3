@@ -22,6 +22,9 @@
 #define ID_SBLK 0x5342u
 #define ID_BMBLK 0x424du
 #define ID_BMIBLK 0x4d49u
+#define ID_EXT 0x4558u
+#define EXT_POSTPONED_OP_OFFSET 28u
+#define EXT_INDEX_EPOCH_OFFSET 340u
 #define ROOT_BLOCK_NUMBER 2u
 #define ST_FILE ((int8_t)-3)
 #define ST_DIR ((int8_t)2)
@@ -59,11 +62,17 @@ struct pfs3_record {
 struct pfs3_dir_block_ref {
     uint32_t anode;
     uint32_t blocknr;
+    uint32_t datestamp;
+    size_t first_record;
+    size_t record_count;
+    uint16_t tag;
+    bool indexed;
 };
 
 struct pfs3_directory {
     uint32_t anode;
     uint32_t parent;
+    bool indexing;
     struct pfs3_dir_block_ref *blocks;
     size_t block_count;
     size_t block_capacity;
@@ -91,6 +100,9 @@ struct u32set {
     size_t capacity;
     size_t count;
 };
+
+static bool u32set_add(struct u32set *, uint32_t, bool *, struct pfs3_error *);
+static void u32set_reset(struct u32set *);
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
@@ -136,7 +148,7 @@ static bool io_at(struct pfs3_image *image, uint64_t offset, void *buffer,
                  : pfs3_storage_read(image, offset, buffer, length, error);
 }
 
-static bool volume_io(struct pfs3_volume *volume, uint64_t relative,
+static bool volume_io(const struct pfs3_volume *volume, uint64_t relative,
                       void *buffer, size_t length, bool write,
                       struct pfs3_error *error)
 {
@@ -227,11 +239,19 @@ bool pfs3_volume_write_supported(const struct pfs3_volume *volume,
         werror(error, "write operation requires pfs3_image_open_rw()");
         return false;
     }
-    if (volume->root.options & PFS3_MODE_INDEXING) {
-        werror(error, "indexed directory volumes are read-only");
-        return false;
+    if (!require_supported(volume, error)) return false;
+    if (pfs3_directory_indexing(volume)) {
+        uint8_t extension_header[EXT_POSTPONED_OP_OFFSET + 4u];
+        uint64_t offset = (uint64_t)volume->root.extension_block * volume->fs_block_size;
+        if (!volume_io(volume, offset, extension_header,
+                       sizeof(extension_header), false, error)) return false;
+        if (rd16(extension_header) != ID_EXT ||
+            rd32(extension_header + EXT_POSTPONED_OP_OFFSET)) {
+            werror(error, "indexed PFS3 root extension is invalid or requires native recovery");
+            return false;
+        }
     }
-    return require_supported(volume, error);
+    return true;
 }
 
 static bool require_writable(const struct pfs3_volume *volume,
@@ -1198,9 +1218,9 @@ static bool directory_push_block(struct pfs3_directory *directory,
         directory->blocks = next;
         directory->block_capacity = next_capacity;
     }
-    directory->blocks[directory->block_count].anode = anode;
-    directory->blocks[directory->block_count].blocknr = block;
-    directory->block_count++;
+    directory->blocks[directory->block_count++] = (struct pfs3_dir_block_ref) {
+        .anode = anode, .blocknr = block, .first_record = directory->count
+    };
     return true;
 }
 
@@ -1244,14 +1264,14 @@ static bool record_mutation_supported(const struct pfs3_volume *volume,
                                       const struct pfs3_record *record,
                                       struct pfs3_error *error)
 {
-    if (!volume->large_file) return true;
+    if (!volume->dir_extension) return true;
     /* A link chain occupies the two lowest packed words. The host cannot
      * update its aliases when moving, resizing or deleting their target. */
     const uint16_t link_flags = 3u;
     if ((record->type != ST_FILE && record->type != ST_DIR) ||
         (record->extra_len >= 2u &&
          (rd16(record->extra + record->extra_len - 2u) & link_flags))) {
-        werror(error, "unsupported linked or special object on PFS2 large-file volume");
+        werror(error, "unsupported mutation of linked or special object");
         return false;
     }
     return true;
@@ -1306,6 +1326,7 @@ static bool parse_record(struct pfs3_volume *volume, const uint8_t *block,
                          size_t *next_position, struct pfs3_error *error)
 {
     uint8_t next;
+    bool indexed = pfs3_directory_indexing(volume);
     size_t name_length;
     size_t comment_offset;
     size_t comment_length = 0u;
@@ -1314,12 +1335,15 @@ static bool parse_record(struct pfs3_volume *volume, const uint8_t *block,
         werror(error, "directory entry is absent");
         return false;
     }
-    if (next < 20u || position + next > volume->reserved_block_size) {
+    if (next < 20u || position + next > volume->reserved_block_size ||
+        (indexed && ((next & 1u) || position + next == volume->reserved_block_size))) {
         werror(error, "invalid directory entry size %u", (unsigned)next);
         return false;
     }
     name_length = block[position + 17u];
-    if (name_length > PFS3_MAX_NAME || 18u + name_length > next) {
+    if (name_length > PFS3_MAX_NAME || 18u + name_length > next ||
+        (indexed && (!name_length || 18u + name_length == next ||
+                     memchr(block + position + 18u, 0, name_length)))) {
         werror(error, "invalid directory entry name length");
         return false;
     }
@@ -1327,7 +1351,8 @@ static bool parse_record(struct pfs3_volume *volume, const uint8_t *block,
     if (comment_offset < position + next) {
         comment_length = block[comment_offset];
         if (comment_length > sizeof(record->comment) - 1u ||
-            comment_offset + 1u + comment_length > position + next) {
+            comment_offset + 1u + comment_length > position + next ||
+            (indexed && memchr(block + comment_offset + 1u, 0, comment_length))) {
             werror(error, "invalid directory entry comment length");
             return false;
         }
@@ -1372,15 +1397,154 @@ static bool parse_record(struct pfs3_volume *volume, const uint8_t *block,
     return true;
 }
 
+static int compare_block_anodes(const void *left, const void *right)
+{
+    uint32_t a = ((const struct pfs3_dir_block_ref *)left)->anode;
+    uint32_t b = ((const struct pfs3_dir_block_ref *)right)->anode;
+    return (a > b) - (a < b);
+}
+
+static struct pfs3_dir_block_ref *indexed_block(struct pfs3_directory *directory,
+                                                uint32_t anode)
+{
+    struct pfs3_dir_block_ref key = {.anode = anode};
+    return bsearch(&key, directory->blocks, directory->block_count,
+                   sizeof(key), compare_block_anodes);
+}
+
+static bool validate_index_node(struct pfs3_volume *volume,
+                                struct pfs3_directory *directory,
+                                struct pfs3_dir_block_ref *node, uint16_t tag,
+                                uint32_t epoch, uint32_t low, uint64_t high,
+                                struct pfs3_error *error)
+{
+    uint8_t block[4096];
+    const uint8_t *items = block + PFS3_DIR_HEADER_SIZE + PFS3_IX_NODE_HEADER_SIZE;
+    uint16_t count;
+
+    if (!node || node->indexed || node->tag != tag ||
+        node->datestamp < epoch || node->datestamp > volume->root.datestamp) return false;
+    node->indexed = true;
+    if (!reserved_io(volume, node->blocknr, block, false, error)) return false;
+    count = rd16(block + PFS3_DIR_HEADER_SIZE + 2u);
+    if (!count && (tag == PFS3_IX_TAG_ROOT || low || high != (UINT64_C(1) << 32))) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t *item = items + i * PFS3_IX_ITEM_SIZE;
+        uint32_t key = rd32(item);
+        uint32_t item_low = i ? key : low;
+        uint64_t item_high = i + 1u < count ? rd32(item + PFS3_IX_ITEM_SIZE) : high;
+        struct pfs3_dir_block_ref *child = indexed_block(directory, rd32(item + 4u));
+        /* First items inherit the lower bound even when their stored key is
+         * larger, for example after the first leaf or root item was deleted. */
+        if (key < item_low || (i && item_low <= low) ||
+            item_low >= item_high || item_high > high || !child) return false;
+        if (tag == PFS3_IX_TAG_ROOT) {
+            if (!validate_index_node(volume, directory, child, PFS3_IX_TAG_INDEX,
+                                     epoch, item_low, item_high, error)) return false;
+        } else {
+            uint32_t previous = item_low;
+            if (child->tag != PFS3_IX_TAG_LEAF || child->indexed) return false;
+            child->indexed = true;
+            for (size_t j = 0; j < child->record_count; ++j) {
+                const char *name = directory->records[child->first_record + j].name;
+                uint32_t hash = pfs3_index_name_hash((const uint8_t *)name, strlen(name));
+                if (hash < previous || hash >= item_high) return false;
+                previous = hash;
+            }
+        }
+    }
+    return true;
+}
+
+static bool validate_directory_index(struct pfs3_volume *volume,
+                                     const struct pfs3_directory *directory,
+                                     uint32_t anchor, struct pfs3_error *error)
+{
+    struct pfs3_directory sorted = *directory;
+    struct pfs3_dir_block_ref *node;
+    uint8_t extension[4096];
+    uint32_t epoch;
+    bool ok = true;
+
+    /* A zero anchor is a native unindexed or unfinished shadow directory.
+     * A pre-epoch anchor is also inactive. In both cases all entries come
+     * from the already validated chain, regardless of leftover index links. */
+    if (!anchor) return true;
+    if (!reserved_io(volume, volume->root.extension_block, extension, false, error)) return false;
+    if (rd16(extension) != ID_EXT) {
+        werror(error, "invalid indexed directory root extension");
+        return false;
+    }
+    epoch = rd32(extension + EXT_INDEX_EPOCH_OFFSET);
+    sorted.blocks = malloc(sorted.block_count * sizeof(*sorted.blocks));
+    if (!sorted.blocks) {
+        werror(error, "out of memory validating directory index");
+        return false;
+    }
+    memcpy(sorted.blocks, directory->blocks, sorted.block_count * sizeof(*sorted.blocks));
+    qsort(sorted.blocks, sorted.block_count, sizeof(*sorted.blocks), compare_block_anodes);
+    node = indexed_block(&sorted, anchor);
+    if (!node || node->tag < PFS3_IX_TAG_ROOT) {
+        ok = false;
+    } else if (node->datestamp >= epoch) {
+        ok = validate_index_node(volume, &sorted, node, node->tag, epoch, 0u,
+                                 UINT64_C(1) << 32, error);
+        for (size_t i = 0; ok && i < sorted.block_count; ++i) {
+            const struct pfs3_dir_block_ref *ref = &sorted.blocks[i];
+            if (ref->anode != sorted.anode && (ref->tag || ref->record_count) && !ref->indexed) {
+                ok = false;
+            }
+        }
+    }
+    free(sorted.blocks);
+    if (!ok && (!error || !error->message[0])) {
+        werror(error, "invalid anchored index for directory anode %" PRIu32, directory->anode);
+    }
+    return ok;
+}
+
+static int compare_indexed_names(const void *left, const void *right)
+{
+    const struct pfs3_record *const *a = left;
+    const struct pfs3_record *const *b = right;
+    return pfs3_index_name_compare((*a)->name, (*b)->name);
+}
+
+static bool validate_indexed_names(const struct pfs3_directory *directory,
+                                   struct pfs3_error *error)
+{
+    const struct pfs3_record **names;
+    if (directory->count < 2u) return true;
+    names = malloc(directory->count * sizeof(*names));
+    if (!names) {
+        werror(error, "out of memory checking indexed directory names");
+        return false;
+    }
+    for (size_t i = 0; i < directory->count; ++i) names[i] = &directory->records[i];
+    qsort(names, directory->count, sizeof(*names), compare_indexed_names);
+    for (size_t i = 1; i < directory->count; ++i) {
+        if (!pfs3_index_name_compare(names[i - 1u]->name, names[i]->name)) {
+            werror(error, "duplicate indexed directory name '%s'", names[i]->name);
+            free(names);
+            return false;
+        }
+    }
+    free(names);
+    return true;
+}
+
 static bool directory_load(struct pfs3_volume *volume, uint32_t anode_number,
-                           struct pfs3_directory *directory,
+                           struct pfs3_directory *directory, bool validate_index,
                            struct pfs3_error *error)
 {
     uint32_t current = anode_number;
     uint32_t steps = 0u;
+    uint32_t anchor = 0u;
+    struct u32set seen_anodes = {0}, seen_blocks = {0};
     uint8_t *block = malloc(volume->reserved_block_size);
     directory_reset(directory);
     directory->anode = anode_number;
+    directory->indexing = pfs3_directory_indexing(volume);
     if (!block) {
         werror(error, "out of memory loading directory");
         return false;
@@ -1388,21 +1552,73 @@ static bool directory_load(struct pfs3_volume *volume, uint32_t anode_number,
     while (current) {
         struct pfs3_anode_value value;
         uint32_t offset;
-        if (++steps > MAX_CHAIN_STEPS || !anode_get(volume, current, &value, error)) goto fail;
+        if (++steps > MAX_CHAIN_STEPS) {
+            werror(error, "directory anode chain is too long or cyclic");
+            goto fail;
+        }
+        if (!anode_get(volume, current, &value, error)) goto fail;
         if (!value.clustersize || value.blocknr == 0xffffffffu) {
             werror(error, "directory anode %" PRIu32 " is uninitialised", current);
             goto fail;
         }
+        if (directory->indexing) {
+            bool already;
+            if (value.clustersize != 1u) {
+                werror(error, "unsupported multi-block indexed directory anode %" PRIu32, current);
+                goto fail;
+            }
+            if (!u32set_add(&seen_anodes, current, &already, error)) goto fail;
+            if (!already && !u32set_add(&seen_blocks, value.blocknr, &already, error)) goto fail;
+            if (already) {
+                werror(error, "duplicate anode or block in indexed directory %" PRIu32, anode_number);
+                goto fail;
+            }
+            if (validate_index) {
+                bool free_bit;
+                uint32_t block_number = value.blocknr;
+                if (block_number < volume->root.first_reserved ||
+                    (uint64_t)block_number + volume->reserved_cluster >
+                     (uint64_t)volume->root.last_reserved + 1u ||
+                    (block_number - volume->root.first_reserved) % volume->reserved_cluster) {
+                    werror(error, "indexed directory block is outside the reserved area");
+                    goto fail;
+                }
+                if (!reserved_bitmap_bit(volume,
+                                         (block_number - volume->root.first_reserved) / volume->reserved_cluster,
+                                         &free_bit, error)) goto fail;
+                if (free_bit) {
+                    werror(error, "indexed directory block %" PRIu32 " is marked free", block_number);
+                    goto fail;
+                }
+            }
+        }
         for (offset = 0u; offset < value.clustersize; ++offset) {
             uint32_t block_number = value.blocknr + offset;
-            size_t position = 20u;
+            size_t position = PFS3_DIR_HEADER_SIZE;
+            bool head = !directory->block_count;
+            uint16_t tag = 0u;
+            struct pfs3_dir_block_ref *ref;
             if (!reserved_io(volume, block_number, block, false, error) ||
                 rd16(block) != ID_DBLK) {
                 if (!error->message[0]) werror(error, "invalid directory block");
                 goto fail;
             }
-            if (!directory->block_count) directory->parent = rd32(block + 16u);
+            if (head) {
+                directory->parent = rd32(block + 16u);
+                anchor = rd32(block + 8u);
+            }
+            if (directory->indexing &&
+                (!pfs3_indexed_dir_block(volume, anode_number, block_number,
+                                          head, block, &tag, error) ||
+                 directory->parent != rd32(block + 16u))) {
+                if (!error->message[0]) werror(error, "inconsistent indexed directory parent");
+                goto fail;
+            }
             if (!directory_push_block(directory, current, block_number, error)) goto fail;
+            ref = &directory->blocks[directory->block_count - 1u];
+            ref->tag = tag;
+            ref->datestamp = rd32(block + 4u);
+            if (tag >= PFS3_IX_TAG_ROOT) continue;
             while (position < volume->reserved_block_size && block[position]) {
                 struct pfs3_record record;
                 size_t next_position;
@@ -1411,6 +1627,7 @@ static bool directory_load(struct pfs3_volume *volume, uint32_t anode_number,
                     !directory_push_record(directory, &record, error)) goto fail;
                 position = next_position;
             }
+            ref->record_count = directory->count - ref->first_record;
         }
         if (value.next == current) {
             werror(error, "self-referencing directory anode");
@@ -1418,15 +1635,21 @@ static bool directory_load(struct pfs3_volume *volume, uint32_t anode_number,
         }
         current = value.next;
     }
-    free(block);
     if (!directory->block_count) {
         werror(error, "directory has no blocks");
-        directory_reset(directory);
-        return false;
+        goto fail;
     }
+    if (directory->indexing && validate_index &&
+        (!validate_directory_index(volume, directory, anchor, error) ||
+         !validate_indexed_names(directory, error))) goto fail;
+    free(block);
+    u32set_reset(&seen_anodes);
+    u32set_reset(&seen_blocks);
     return true;
 fail:
     free(block);
+    u32set_reset(&seen_anodes);
+    u32set_reset(&seen_blocks);
     directory_reset(directory);
     return false;
 }
@@ -1549,7 +1772,16 @@ static bool directory_save(struct pfs3_volume *volume,
         size_t position = 20u;
         memset(block, 0, volume->reserved_block_size);
         wr16(block, ID_DBLK);
-        wr32(block + 4u, volume->root.datestamp + 1u);
+        uint32_t stamp = volume->root.datestamp;
+        if (!pfs3_directory_indexing(volume)) stamp++;
+        wr32(block + 4u, stamp);
+        /* Repacking has the on-disk effect of IxDropIndex: the head has
+         * anchor zero, every retained block has tag zero, and the pruned
+         * tail has been returned to the reserved allocator. The journal
+         * covers all directory blocks, anodes, and allocation changes. */
+        if (pfs3_directory_indexing(volume) && block_index) {
+            wr32(block + 8u, directory->blocks[block_index].anode);
+        }
         wr32(block + 12u, directory->anode);
         wr32(block + 16u, directory->parent);
         while (record_index < directory->count) {
@@ -1586,7 +1818,9 @@ static int directory_find(const struct pfs3_directory *directory,
 {
     size_t index;
     for (index = 0u; index < directory->count; ++index) {
-        if (strcasecmp(directory->records[index].name, name) == 0) return (int)index;
+        const char *existing = directory->records[index].name;
+        if ((directory->indexing ? pfs3_index_name_compare(existing, name)
+                                 : strcasecmp(existing, name)) == 0) return (int)index;
     }
     return -1;
 }
@@ -1675,13 +1909,13 @@ static bool resolve_directory_anode(struct pfs3_volume *volume,
 static bool locate_record(struct pfs3_volume *volume, const char *path,
                           struct pfs3_directory *parent_directory,
                           int *index, char base[PFS3_MAX_NAME + 1u],
-                          struct pfs3_error *error)
+                          bool validate_index, struct pfs3_error *error)
 {
     char parent[PFS3_MAX_PATH];
     uint32_t parent_anode;
     if (!split_parent(volume, path, parent, base, error) ||
         !resolve_directory_anode(volume, parent, &parent_anode, error) ||
-        !directory_load(volume, parent_anode, parent_directory, error)) return false;
+        !directory_load(volume, parent_anode, parent_directory, validate_index, error)) return false;
     *index = directory_find(parent_directory, base);
     if (*index < 0) {
         werror(error, "'%s' was not found", path);
@@ -1784,7 +2018,7 @@ bool pfs3_read_file(struct pfs3_volume *volume, const char *path,
     char name[PFS3_MAX_NAME + 1u];
     int index;
     bool ok;
-    if (!locate_record(volume, path, &directory, &index, name, error)) return false;
+    if (!locate_record(volume, path, &directory, &index, name, false, error)) return false;
     ok = read_record_data(volume, &directory.records[index], data, size, error);
     directory_reset(&directory);
     return ok;
@@ -1813,7 +2047,7 @@ static bool pfs3_write_file_impl(struct pfs3_volume *volume, const char *path,
     }
     if (!split_parent(volume, path, parent, name, error) ||
         !resolve_directory_anode(volume, parent, &parent_anode, error) ||
-        !directory_load(volume, parent_anode, &directory, error)) return false;
+        !directory_load(volume, parent_anode, &directory, true, error)) return false;
     index = directory_find(&directory, name);
     if (index >= 0) {
         if (!overwrite) {
@@ -1908,7 +2142,7 @@ bool pfs3_read_range(struct pfs3_volume *v, const char *path, uint64_t off,
     int idx;
     if (!err) err = &local;
     err->message[0] = 0;
-    if (!locate_record(v,path,&d,&idx,name,err)) return false;
+    if (!locate_record(v,path,&d,&idx,name,false,err)) return false;
     struct pfs3_record *r = &d.records[idx];
     bool ok = (!len || buf) && off <= r->size && len <= r->size-off &&
               valid_chain(v,r,&c,err) && range_io(v,&c,off,buf,len,false,err);
@@ -1974,7 +2208,7 @@ static bool edit_range(struct pfs3_volume *v, const char *path, uint64_t off,
     char name[PFS3_MAX_NAME+1];
     int idx;
     bool ok = false;
-    if (!require_writable(v,err) || !locate_record(v,path,&d,&idx,name,err)) return false;
+    if (!require_writable(v,err) || !locate_record(v,path,&d,&idx,name,true,err)) return false;
     struct pfs3_record *r = &d.records[idx];
     uint64_t old_size = r->size;
     uint64_t limit = pfs3_file_size_limit(v);
@@ -2034,7 +2268,7 @@ static bool pfs3_make_directory_impl(struct pfs3_volume *volume, const char *pat
     if (!require_writable(volume, error) ||
         !split_parent(volume, path, parent, name, error) ||
         !resolve_directory_anode(volume, parent, &parent_anode, error) ||
-        !directory_load(volume, parent_anode, &parent_directory, error)) return false;
+        !directory_load(volume, parent_anode, &parent_directory, true, error)) return false;
     if (directory_find(&parent_directory, name) >= 0) {
         werror(error, "'%s' already exists", path);
         directory_reset(&parent_directory);
@@ -2092,11 +2326,11 @@ static bool remove_internal(struct pfs3_volume *volume, const char *path,
     char name[PFS3_MAX_NAME + 1u];
     int index;
     size_t move;
-    if (!locate_record(volume, path, &parent, &index, name, error)) return false;
+    if (!locate_record(volume, path, &parent, &index, name, true, error)) return false;
     record = parent.records[index];
     if (!record_mutation_supported(volume, &record, error)) goto fail;
     if (pfs3_type_is_directory(record.type)) {
-        if (!directory_load(volume, record.anode, &child, error)) goto fail;
+        if (!directory_load(volume, record.anode, &child, true, error)) goto fail;
         if (child.count && !recursive) {
             werror(error, "directory is not empty");
             goto fail;
@@ -2108,7 +2342,7 @@ static bool remove_internal(struct pfs3_volume *volume, const char *path,
             if (length < 0 || (size_t)length >= sizeof(subpath) ||
                 !remove_internal(volume, subpath, true, error)) goto fail;
             directory_reset(&child);
-            if (!directory_load(volume, record.anode, &child, error)) goto fail;
+            if (!directory_load(volume, record.anode, &child, true, error)) goto fail;
         }
     } else if (!pfs3_type_is_file(record.type)) {
         werror(error, "unsupported object type for deletion");
@@ -2160,7 +2394,7 @@ static bool directory_is_descendant(struct pfs3_volume *volume,
         uint32_t parent;
         if (current == directory_anode) return true;
         if (++steps > MAX_CHAIN_STEPS ||
-            !directory_load(volume, current, &directory, error)) return true;
+            !directory_load(volume, current, &directory, false, error)) return true;
         parent = directory.parent;
         directory_reset(&directory);
         current = parent;
@@ -2183,7 +2417,7 @@ static bool pfs3_rename_object_impl(struct pfs3_volume *volume, const char *old_
     size_t move;
 
     if (!require_writable(volume, error) ||
-        !locate_record(volume, old_path, &source, &source_index, old_name, error) ||
+        !locate_record(volume, old_path, &source, &source_index, old_name, true, error) ||
         !split_parent(volume, new_path, new_parent, new_name, error) ||
         !resolve_directory_anode(volume, new_parent, &destination_anode, error)) goto fail;
     record = source.records[source_index];
@@ -2206,7 +2440,7 @@ static bool pfs3_rename_object_impl(struct pfs3_volume *volume, const char *old_
         directory_reset(&source);
         return true;
     }
-    if (!directory_load(volume, destination_anode, &destination, error)) goto fail;
+    if (!directory_load(volume, destination_anode, &destination, true, error)) goto fail;
     if (directory_find(&destination, new_name) >= 0) {
         werror(error, "destination already exists");
         goto fail;
@@ -2220,7 +2454,7 @@ static bool pfs3_rename_object_impl(struct pfs3_volume *volume, const char *old_
     if (!directory_save(volume, &source, error)) goto fail;
     if (pfs3_type_is_directory(record.type)) {
         struct pfs3_directory moved = {0};
-        if (!directory_load(volume, record.anode, &moved, error)) goto fail;
+        if (!directory_load(volume, record.anode, &moved, true, error)) goto fail;
         moved.parent = destination_anode;
         if (!directory_save(volume, &moved, error)) {
             directory_reset(&moved);
@@ -2249,7 +2483,7 @@ static bool pfs3_set_comment_impl(struct pfs3_volume *volume, const char *path,
         return false;
     }
     if (!require_writable(volume, error) ||
-        !locate_record(volume, path, &directory, &index, name, error)) return false;
+        !locate_record(volume, path, &directory, &index, name, true, error)) return false;
     snprintf(directory.records[index].comment,
              sizeof(directory.records[index].comment), "%s", comment);
     if (!directory_record_fits(volume, &directory.records[index], error)) {
@@ -2269,7 +2503,7 @@ static bool pfs3_set_protection_impl(struct pfs3_volume *volume, const char *pat
     int index;
     bool ok;
     if (!require_writable(volume, error) ||
-        !locate_record(volume, path, &directory, &index, name, error)) return false;
+        !locate_record(volume, path, &directory, &index, name, true, error)) return false;
     directory.records[index].protection = protection;
     ok = directory_save(volume, &directory, error);
     directory_reset(&directory);
@@ -2369,7 +2603,7 @@ static bool verify_directory(struct verify_state *state, uint32_t anode_number)
                             anode_number);
         return false;
     }
-    if (!directory_load(state->volume, anode_number, &directory, state->error)) return false;
+    if (!directory_load(state->volume, anode_number, &directory, true, state->error)) return false;
     for (index = 0u; index < directory.block_count; ++index) {
         uint32_t block = directory.blocks[index].blocknr;
         uint32_t reserved_index;
@@ -2402,8 +2636,9 @@ static bool verify_directory(struct verify_state *state, uint32_t anode_number)
     for (index = 0u; index < directory.count; ++index) {
         size_t compare;
         struct pfs3_record *record = &directory.records[index];
-        for (compare = index + 1u; compare < directory.count; ++compare) {
-            if (strcasecmp(record->name, directory.records[compare].name) == 0) {
+        for (compare = index + 1u; !directory.indexing && compare < directory.count; ++compare) {
+            const char *other = directory.records[compare].name;
+            if (strcasecmp(record->name, other) == 0) {
                 werror(state->error, "duplicate name '%s'", record->name);
                 directory_reset(&directory);
                 return false;
@@ -2744,10 +2979,10 @@ static bool pfs3_rename_replace_impl(struct pfs3_volume *v, const char *from,
     int si, di;
     bool ok = false;
     if (!require_writable(v, error) ||
-        !locate_record(v, from, &src, &si, old_name, error) ||
+        !locate_record(v, from, &src, &si, old_name, true, error) ||
         !split_parent(v, to, parent, new_name, error) ||
         !resolve_directory_anode(v, parent, &parent_anode, error) ||
-        !directory_load(v, parent_anode, &dst, error)) goto done;
+        !directory_load(v, parent_anode, &dst, true, error)) goto done;
     if (pfs3_type_is_directory(src.records[si].type) &&
         directory_is_descendant(v, parent_anode, src.records[si].anode, error)) {
         werror(error, "cannot move a directory into itself or a descendant"); goto done;

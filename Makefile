@@ -8,7 +8,7 @@ FUSE_CFLAGS ?= $(shell $(PKG_CONFIG) fuse3 --cflags 2>/dev/null)
 FUSE_LIBS ?= $(shell $(PKG_CONFIG) fuse3 --libs 2>/dev/null)
 OBJDIR = .obj
 LIB_OBJS = $(OBJDIR)/pfs3.o $(OBJDIR)/pfs3_write.o $(OBJDIR)/pfs3_transaction.o
-LIB_VERSION = 0.18.0
+LIB_VERSION = 0.19.0
 LIB_SONAME = libpfs3.so.1
 LIB_SHARED = libpfs3.so.$(LIB_VERSION)
 
@@ -142,7 +142,7 @@ install-runtime: fusepfs3 pfs3tool pfs3rw extras/pfs3check-0.15.0/build/pfs3chec
 	install -D -m 0644 docs/TEST-REPORT-2026-10-03.md $(DESTDIR)/usr/share/doc/fusepfs3/TEST-REPORT-2026-10-03.md
 
 clean:
-	rm -f tests/large-callbacks tests/regression-callbacks tests/transaction-faults tests/audit-callbacks
+	rm -f tests/large-callbacks tests/regression-callbacks tests/transaction-faults tests/audit-callbacks tests/indexed-transaction
 	rm -f fusepfs3 pfs3tool pfs3rw pfs3stress pfs3probe pfs3compat pfs3fulltest pfs3nearfull pfs3beta pfs3featuretest pfs3realdirtest pfs3compare pfs3qualcase libpfs3.a libpfs3.so libpfs3.so.0 libpfs3.so.*
 	rm -f pfs3stress-asan tests/audit-callbacks tests/regression-callbacks tests/transaction-faults
 	rm -f tests/test-pfs3.img tests/test-pfs3-rdb.hdf tests/test-pfs3-probe.img tests/test-pfs3-compat.img tests/extracted-readme.txt
@@ -181,3 +181,6 @@ tests/large-callbacks: tests/large.c tests/regression_callbacks.c src/fusepfs3.c
 # test driver, never a user image. This is a callback test, not a mount.
 tests/largefile-boundaries: tests/largefile_boundaries.c tests/regression_callbacks.c src/fusepfs3.c $(CORE_SOURCES) src/pfs3.h src/pfs3_internal.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) -Itests/shim -DPFS3_TEST_HOOKS tests/largefile_boundaries.c $(CORE_SOURCES) -pthread -o $@
+
+tests/indexed-transaction: tests/indexed_transaction.c $(CORE_SOURCES) src/pfs3.h src/pfs3_internal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) -DPFS3_TEST_HOOKS tests/indexed_transaction.c $(CORE_SOURCES) -Wl,--wrap=time -o $@

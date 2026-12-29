@@ -76,6 +76,10 @@ static bool beta_profile_supported(const struct pfs3_volume *volume,
                    "write beta supports only 512-byte blocks, 1024-byte reserved blocks and root clusters of at least two blocks");
         return false;
     }
+    if (volume->root.options & PFS3_MODE_INDEXING) {
+        full_error(error, "write beta refuses indexed directory volumes");
+        return false;
+    }
     if (volume->large_file) {
         full_error(error, "write beta does not yet support the PFS3 large-file option");
         return false;

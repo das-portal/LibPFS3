@@ -683,6 +683,7 @@ static void usage(void){puts("pfs3compat - experimental real-volume write compat
  * it cannot preserve before it performs any write. */
 static bool legacy_write_profile_supported(const struct pfs3_volume *v,
                                            struct pfs3_error *e){
+    if(v->root.options & PFS3_MODE_INDEXING){snprintf(e->message,sizeof(e->message),"legacy raw writer refuses indexed directory volumes");return false;}
     if(v->large_file){snprintf(e->message,sizeof(e->message),"legacy raw writer refuses PFS2 large-file volumes (directory extensions unsupported)");return false;}
     return pfs3_volume_write_supported(v,e);
 }

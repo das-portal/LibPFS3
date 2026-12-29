@@ -178,7 +178,8 @@ static void print_options(uint32_t options)
         {PFS3_MODE_SUPERDELDIR, "SUPERDELDIR"},
         {PFS3_MODE_EXTROVING, "EXTROVING"},
         {PFS3_MODE_LONGFN, "LONGFN"},
-        {PFS3_MODE_LARGEFILE, "LARGEFILE"}
+        {PFS3_MODE_LARGEFILE, "LARGEFILE"},
+        {PFS3_MODE_INDEXING, "INDEXING"}
     };
     size_t i;
     bool first = true;

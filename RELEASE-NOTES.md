@@ -1,3 +1,18 @@
+# 0.19.0-dev1 — experimental indexed directory support
+
+Recognises native PFS3 indexed roots with and without extended file sizes.
+The Linux driver reads the native directory chain and transactionally repacks
+a changed indexed directory as a normal tag-zero chain, clearing its index.
+The Amiga handler can rebuild the index. This is compatibility support,
+not accelerated B-tree lookup or maintenance on Linux. Untouched directories
+retain their indexes. The older raw diagnostic writers reject indexed volumes. Link/special-object
+mutations are refused on volumes with packed directory extensions because
+the host cannot safely maintain native link chains.
+
+AmiDisk offers emulator-only indexed RDB profiles with verified handlers.
+Use disposable HDF copies; never permit concurrent host and emulator access.
+Independent checker and native interoperability tests are required before beta.
+
 # 0.18.0-dev3 — diagnostic writer safety and manual backups
 
 - Reject PFS2 large-file profiles in legacy raw-mutation diagnostics; use

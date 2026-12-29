@@ -32,3 +32,5 @@ __pycache__/
 extras/*/build/
 
 /tests/largefile-boundaries
+
+/tests/indexed-transaction

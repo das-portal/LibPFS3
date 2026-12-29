@@ -278,7 +278,7 @@ class Wizard(QDialog):
         if not hasattr(self, 'hardware'):
             return
         selected = self.filesystem.currentData()
-        large_files = selected == hdf.LARGE_FILE
+        large_files = hdf.is_large_file(selected)
         self.hint.setText('Amiga 1200   •   Internal IDE   •   Up to 4 GiB'
                           if self.hardware else 'Raw partition   •   Emulator supplies the filesystem' if self.raw
                           else 'Emulation   •   64-bit file packets and a compatible handler required' if large_files
@@ -286,13 +286,13 @@ class Wizard(QDialog):
         embed = not self.raw and not self.external.isChecked()
         self.handler.setEnabled(embed)
         self.pick.setEnabled(embed)
-        self.handler.setPlaceholderText('Bundled ' + hdf.HANDLERS[selected][0] if embed else 'External')
+        self.handler.setPlaceholderText('Bundled ' + hdf.HANDLERS[hdf.handler_profile(selected)][0] if embed else 'External')
         track = 128 if self.size.value() > hdf.HARDWARE_MIB else 32
         logical = 4096 if large_files else 512
         self.geometry.setText(f'512 B physical sectors  •  {logical} B filesystem blocks  •  16 heads  •  {track} sectors/track\n'
                               'MaxTransfer 0x1FE00  •  Mask 0x7FFFFFFE  •  RDB DOS type PFS\\3')
         for field in getattr(self, 'filesystem_labels', []):
-            field.setText('PFS2' if large_files else 'PFS1')
+            field.setText(hdf.profile_kind(selected))
 
     def page(self, i):
         self.stack.setCurrentIndex(i)
@@ -347,18 +347,21 @@ class Wizard(QDialog):
             self.external_source = self.external.isChecked()
             self.source = None if self.external_source else self.handler.text().strip() or None
             self.fs_profile = self.filesystem.currentData()
+            if (hdf.is_large_file(self.fs_profile) or hdf.is_indexed(self.fs_profile)) and (self.raw or self.hardware):
+                QMessageBox.warning(self, 'Filesystem profile', 'Large-file and indexed profiles require RDB images for emulation.')
+                return
             chosen = 'External emulator handler'
             if not self.raw:
                 try:
                     path, _, version = hdf.resolve_handler(
                         self.fs_profile, self.source, self.external_source,
-                        required=self.hardware or self.fs_profile == hdf.LARGE_FILE or any(row[2] for row in self.rows))
+                        required=self.hardware or hdf.is_large_file(self.fs_profile) or hdf.is_indexed(self.fs_profile) or any(row[2] for row in self.rows))
                 except (OSError, ValueError) as exc:
                     QMessageBox.warning(self, 'Filesystem handler', str(exc))
                     return
                 if path:
                     chosen = f'{path if self.source else "Bundled " + path.name} {version >> 16}.{version & 65535}'
-            kind = 'PFS2' if self.fs_profile == hdf.LARGE_FILE else 'PFS1'
+            kind = hdf.profile_kind(self.fs_profile)
             lines = [f'{self.dev(k)}    {name}    {size} MiB    {kind}    '+('Bootable' if boot else '')
                      for k, (name, size, boot) in enumerate(self.rows)]
             self.details.setText(str(self.output)+'\n\n'+'\n'.join(lines)+'\n\nHandler   '+
@@ -418,7 +421,7 @@ class Wizard(QDialog):
             flag.setEnabled(not self.raw)
             remove = button('−', lambda i=i:self.remove(i))
             remove.setEnabled(len(self.rows)>1)
-            kind = label('PFS2' if self.filesystem.currentData() == hdf.LARGE_FILE else 'PFS1')
+            kind = label(hdf.profile_kind(self.filesystem.currentData()))
             self.filesystem_labels.append(kind)
             for k, w in enumerate([label(f'{self.dev(i)}'), edit, spin, kind, flag, remove]):
                 grid.addWidget(w, i+2, k)
@@ -629,7 +632,9 @@ class Toolbox(QWidget):
                 info = hdf.run(hdf.BIN/'pfs3tool', 'info', path, *opts)
                 data = dict(x.split(':', 1) for x in info.splitlines() if ':' in x)
                 free = (int(data['Free blocks'])-int(data['Always-free reserve']))*int(data['Filesystem block'].split()[0])
-                flavor = 'Large-file PFS2' if 'LARGEFILE' in data['Options'] else data['Root disk type'].split()[0]
+                flavor = ('Indexed PFS3' + (' + large files' if 'LARGEFILE' in data['Options'] else '')
+                          if 'INDEXING' in data['Options'] else 'Large-file PFS2'
+                          if 'LARGEFILE' in data['Options'] else data['Root disk type'].split()[0])
                 parts.append((idx, dev, data['Volume name'].strip(), int(size), free, flavor))
             if not parts:
                 raise ValueError('No PFS3 volumes')

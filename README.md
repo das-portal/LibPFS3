@@ -1,4 +1,4 @@
-# libPFS3 / FUSEpfs3 0.18.0-dev3
+# libPFS3 / FUSEpfs3 0.19.0-dev1
 
 Native C library and Linux FUSE 3 driver for Amiga PFS images, including
 raw images and RDB partitions. This product includes software developed by Michiel Pelt.
@@ -59,6 +59,16 @@ button opens the configured folder for manual backup management. The writable
 mount still uses the transaction journal for interrupted-write recovery. The
 standalone FUSE CLI retains its separate `--backup-dir` option.
 
+## Indexed directory profiles (experimental)
+
+PFS3 indexed roots can use standard or large-file geometry. The Linux reader
+walks native directory chains; host mutations journal a repacked directory
+with its index cleared, allowing the native handler to reindex it. This is
+compatibility support, not an optimized Linux B-tree lookup. Only RDB emulator
+images with verified indexing-capable handlers are offered in the creator.
+Do not use older handlers or concurrently mount the same image in Linux and
+AmigaOS. Work on disposable or independently backed-up copies.
+
 ## Release status
 
 **Experimental development build based on RC3. Stop using RC2 for writes.** A Linux name containing a
@@ -110,13 +120,13 @@ runs the new callback/transaction/locking regressions, and attempts a real mount
 using only a newly-created synthetic test image. It then builds a Debian package
 in `dist/`, using the machine's actual shared-library dependencies. It does NOT
 install anything, alter your emulator configuration or use one of your HDFs.
-A `diagnostics-0.18.0-dev3-*.zip` is produced even on a failure. A missing FUSE
+A `diagnostics-0.19.0-dev1-*.zip` is produced even on a failure. A missing FUSE
 kernel device is explicitly reported as SKIP, never as a passing mount test.
 
 After a successful mounted test, installation is a separate deliberate step:
 
 ```sh
-sudo apt install ./dist/fusepfs3_0.18.0~dev3-1_amd64.deb
+sudo apt install ./dist/fusepfs3_0.19.0~dev1-1_amd64.deb
 ```
 
 Use the corresponding `arm64` filename when building on ARM64; no prebuilt ARM

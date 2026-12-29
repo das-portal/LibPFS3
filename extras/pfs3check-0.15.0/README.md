@@ -64,6 +64,8 @@ Exit status:
 - Complete allocated-anode inventory compared with reachable anodes.
 - Directory chains, DB identities, owning/parent anodes, entry bounds,
   duplicate names, and directory cycles.
+- Indexed directory anchors, metadata bounds, hash ordering and ranges, and
+  agreement between active or shadow trees and the physical directory chains.
 - File anode chains, extent bounds, anode cycles, and chain capacity versus
   recorded size.
 - File-data extent overlaps.
@@ -79,9 +81,10 @@ cannot flood a terminal. All detected errors are still counted.
 
 ## Support profile and limitations
 
-Implemented paths cover raw and RDB-wrapped `PFS\1`/`PFS\2` volumes, normal
-and split anodes, small indexes, super-index/root-extension layouts, directory
-extension records, and parsing of the large-file size extension.
+Implemented paths cover raw and RDB-wrapped `PFS\1`/`PFS\2` volumes and
+indexed `PFS\3` volumes with classic or large-file records. This includes
+normal and split anodes, small indexes, super-index/root-extension layouts,
+directory extension records, and parsing of the large-file size extension.
 
 The following deliberately do not receive a clean verdict in 0.15.0:
 
@@ -90,6 +93,8 @@ The following deliberately do not receive a clean verdict in 0.15.0:
 - Soft-link entries, because their target storage has not yet been
   independently described and tested.
 - Unknown root mode bits or unknown directory object types.
+- Interrupted index transitions that leave duplicate directory entries or
+  an index graph that cannot be validated.
 
 Large-file and uncommon authentic layouts still need independently produced
 fixtures before this checker can be described as broadly qualified. A `CLEAN`

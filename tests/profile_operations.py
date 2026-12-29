@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'gui'))
 import hdf
 
-PROFILES = {'pfs1': hdf.CLASSIC, 'pfs2': hdf.LARGE_FILE}
+PROFILES = {'pfs1': hdf.CLASSIC, 'pfs2': hdf.LARGE_FILE,
+            'pfs3': hdf.INDEXED, 'pfs3-large': hdf.INDEXED_LARGE_FILE}
 
 
 def qualify(name, count, seed, temp):

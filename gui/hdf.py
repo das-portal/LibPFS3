@@ -19,12 +19,16 @@ END = 0xffffffff
 DOS = 0x50465303
 PFS1 = 0x50465301
 PFS2 = 0x50465302
+PFS3 = 0x50465303
 CLASSIC = 'classic'
 LARGE_FILE = 'large-file'
+INDEXED = 'indexed'
+INDEXED_LARGE_FILE = 'indexed-large-file'
 SECTOR = 512
 ROOT_BLOCK = 2
 MODE_LARGEFILE = 0x800
 MODE_STORED_GEOMETRY = 0x1000
+MODE_INDEXING = 0x2000
 HANDLERS = {
     CLASSIC: ('pfs3aio', 'f7f914adbb3b753bd9a4ac234696d8477eb79740bc11e568e993a1a725bf4b34'),
     LARGE_FILE: ('pfs3aio-largefile', 'cf43759ae1cd734eac8f333ca0783923a44130fdfd68eb373f7e8c8d1b8f65e3'),
@@ -33,7 +37,26 @@ CUSTOM_HANDLER_PROFILES = {
     '2c71cf212ef9d9420f9f33f67a1aaf3aa516e73c53b2fc17278c55c19f3765cd': CLASSIC,
     '340dacc21d6ec5c7332e451b82398983c59ab2346767f6cfd96389a2daf3f689': LARGE_FILE,
 }
-PROFILES = {CLASSIC: 'Classic PFS1', LARGE_FILE: 'Large-file PFS2 (experimental)'}
+PROFILES = {CLASSIC: 'Classic PFS1', LARGE_FILE: 'Large-file PFS2 (experimental)',
+            INDEXED: 'Indexed PFS3 (experimental)',
+            INDEXED_LARGE_FILE: 'Indexed PFS3 + large files (experimental)'}
+
+
+def is_indexed(profile):
+    return profile in (INDEXED, INDEXED_LARGE_FILE)
+
+
+def is_large_file(profile):
+    return profile in (LARGE_FILE, INDEXED_LARGE_FILE)
+
+
+def handler_profile(profile):
+    return LARGE_FILE if is_large_file(profile) else CLASSIC
+
+
+def profile_kind(profile):
+    return 'PFS3' if is_indexed(profile) else 'PFS2' if is_large_file(profile) else 'PFS1'
+
 
 
 def run(*args):
@@ -54,8 +77,8 @@ def longs(data, offset, *values):
 
 
 def volume(f, start, size, name, profile, env=None, version=0):
-    block = 4096 if profile == LARGE_FILE else SECTOR
-    reserved_block = 4096 if profile == LARGE_FILE else 1024
+    block = 4096 if is_large_file(profile) else SECTOR
+    reserved_block = 4096 if is_large_file(profile) else 1024
     reserved_cluster = reserved_block // block
     physical_sectors = size * MIB // SECTOR
     total = size * MIB // block
@@ -82,10 +105,14 @@ def volume(f, start, size, name, profile, env=None, version=0):
     date = struct.pack('>HHH', (now.date()-datetime.date(1978, 1, 1)).days,
                        now.hour*60 + now.minute, now.second*50)
     root_type, options = PFS1, 0x6f7
-    if profile == LARGE_FILE:
+    if is_large_file(profile):
         root_type = PFS2
         options |= MODE_LARGEFILE | MODE_STORED_GEOMETRY
         longs(ex, 272, *env)
+    if is_indexed(profile):
+        root_type = PFS3
+        options |= MODE_INDEXING
+        longs(ex, 340, 2)  # committed initial root datestamp
     longs(root, 0, root_type, options, 2)
     root[12:18] = date
     root[19] = 0xf0
@@ -130,11 +157,14 @@ def volume(f, start, size, name, profile, env=None, version=0):
 
 
 def resolve_handler(profile, handler=None, external_handler=False, required=False):
+    if is_indexed(profile) and external_handler:
+        raise ValueError('Indexed PFS3 requires its verified bundled handler.')
+    base_profile = handler_profile(profile)
     if external_handler:
         if handler:
             raise ValueError('Choose either an embedded handler or the emulator’s external handler.')
         return None, b'', 0
-    name, expected_sum = HANDLERS[profile]
+    name, expected_sum = HANDLERS[base_profile]
     path = Path(handler).expanduser() if handler else HERE / 'handlers' / name
     if not path.is_file():
         if handler:
@@ -149,8 +179,10 @@ def resolve_handler(profile, handler=None, external_handler=False, required=Fals
         raise ValueError(f'The bundled {name} executable failed its SHA-256 check.')
     known_profiles = {value[1]: key for key, value in HANDLERS.items()}
     known_profiles.update(CUSTOM_HANDLER_PROFILES)
-    if handler and digest in known_profiles and known_profiles[digest] != profile:
+    if handler and digest in known_profiles and known_profiles[digest] != base_profile:
         raise ValueError(f'The selected handler is the {PROFILES[known_profiles[digest]]} build. Choose the corresponding handler for this profile.')
+    if is_indexed(profile) and digest not in known_profiles:
+        raise ValueError('Indexed PFS3 requires a verified indexing-capable handler.')
     ver = re.search(rb'\$VER:\s*(?:pfs3\S*|Professional-File-System-III)\s+(\d{1,4})\.(\d{1,4})', code, re.I)
     if not ver or code[:4] != b'\0\0\x03\xf3' or len(code)>900000 or len(code)%4:
         raise ValueError('Expected an unpacked PFS3 Amiga Hunk with version information.')
@@ -191,7 +223,7 @@ def rdb(f, rows, code, version, first_device, profile):
         longs(part, 20, int(boot))
         dev = ('DH%d' % (first_device+n-1)).encode()
         part[36:37+len(dev)] = bytes([len(dev)]) + dev
-        env = (16, 128, 0, 16, 8 if profile == LARGE_FILE else 1, tracks, 2, 0, 0, lo,
+        env = (16, 128, 0, 16, 8 if is_large_file(profile) else 1, tracks, 2, 0, 0, lo,
                lo+per_mib*size-1, 150, 0, 0x1fe00, 0x7ffffffe, 0, DOS)
         longs(part, 128, *env)
         environments.append(env)
@@ -261,8 +293,8 @@ def create(path, rows, raw=False, handler=None, hardware=False, first_device=0,
         raise ValueError('Unknown filesystem profile.')
     if raw and (len(rows)!=1 or handler or hardware or external_handler or rows[0][2]):
         raise ValueError('Raw images require one volume and no RDB settings.')
-    if profile == LARGE_FILE and (raw or hardware):
-        raise ValueError('Large-file PFS2 requires an RDB image for emulation.')
+    if (is_large_file(profile) or is_indexed(profile)) and (raw or hardware):
+        raise ValueError('Large-file and indexed profiles require RDB images for emulation.')
     if hardware and external_handler:
         raise ValueError('Embed a handler for the Real Amiga profile.')
     size = sum(r[1] for r in rows) + int(not raw)
@@ -278,7 +310,7 @@ def create(path, rows, raw=False, handler=None, hardware=False, first_device=0,
     code, version = b'', 0
     if not raw:
         _, code, version = resolve_handler(profile, handler, external_handler,
-                                          required=hardware or profile == LARGE_FILE or any(row[2] for row in rows))
+                                          required=hardware or is_large_file(profile) or is_indexed(profile) or any(row[2] for row in rows))
     def unused():
         if os.path.lexists(path) or os.path.lexists(str(path)+'.pfs3-undo'):
             raise FileExistsError('An image or recovery journal already exists. Choose a new name.')

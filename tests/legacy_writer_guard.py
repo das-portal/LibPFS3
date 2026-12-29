@@ -47,6 +47,19 @@ with tempfile.TemporaryDirectory(prefix='libpfs3-test-legacy-', dir='/dev/shm') 
     assert digest(large) == original_hash, 'pfs3probe changed source PFS2 image'
     assert not probe_copy.exists(), 'pfs3probe copied an unsupported PFS2 source'
 
+    for profile in (hdf.INDEXED, hdf.INDEXED_LARGE_FILE):
+        indexed = base / (profile + '.hdf')
+        hdf.create(indexed, [('Indexed', 16, False)], profile=profile)
+        original = digest(indexed)
+        run_refused(ROOT / 'pfs3compat', indexed, '--partition', '1')
+        run_refused(ROOT / 'pfs3fulltest', indexed, '--partition', '1',
+                    '--journal', base / (profile + '.log'))
+        run_refused(ROOT / 'pfs3probe', indexed, probe_copy, 'probe', '--partition', '1')
+        run_refused(ROOT / 'pfs3beta', 'delete', indexed, 'missing', '--partition', '1',
+                    expected='transaction aborted')
+        assert digest(indexed) == original and not probe_copy.exists()
+        hdf.verify(indexed, 1)
+
     # Read-only verification remains available for supported directory layouts.
     hdf.run(ROOT / 'pfs3fulltest', large, '--partition', '1', '--verify-only')
 

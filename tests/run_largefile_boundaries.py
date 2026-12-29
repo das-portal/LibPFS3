@@ -45,7 +45,8 @@ def mount_verify(image, directory, large):
         if child.returncode not in (0,None):
             raise RuntimeError(f'FUSE exit {child.returncode}')
 
-for profile, name in [(hdf.CLASSIC,'standard'), (hdf.LARGE_FILE,'large')]:
+for profile, name in [(hdf.CLASSIC,'standard'), (hdf.LARGE_FILE,'large'),
+                      (hdf.INDEXED,'standard'), (hdf.INDEXED_LARGE_FILE,'large')]:
     with tempfile.TemporaryDirectory(prefix='pfs3-boundary-') as temp:
         path=Path(temp)/'disposable.hdf'
         hdf.create(path,[('Boundary',6143,False)],profile=profile)

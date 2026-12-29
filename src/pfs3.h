@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define PFS3_LINUX_VERSION "0.18.0-dev3"
+#define PFS3_LINUX_VERSION "0.19.0-dev1"
 
 #define PFS3_MAX_PARTITIONS 128
 #define PFS3_MAX_NAME 108
@@ -15,6 +15,7 @@
 
 #define PFS3_ID_PFS1 0x50465301u
 #define PFS3_ID_PFS2 0x50465302u
+#define PFS3_ID_PFS3 0x50465303u
 #define PFS3_MAX_STANDARD_FILE_SIZE UINT64_C(0xffffffff)
 #define PFS3_MAX_LARGE_FILE_SIZE    UINT64_C(0x7fffffffff)
 

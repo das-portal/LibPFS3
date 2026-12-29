@@ -19,6 +19,7 @@
 #define ID_PART 0x50415254u
 #define ID_PFS1 0x50465301u
 #define ID_PFS2 0x50465302u
+#define ID_PFS3 0x50465303u
 #define ID_DBLK 0x4442u
 #define ID_ABLK 0x4142u
 #define ID_IBLK 0x4942u
@@ -33,6 +34,13 @@
 #define MAX_DEPTH 1024u
 #define MAX_CHAIN_STEPS 1000000u
 #define MAX_RESERVED_BYTES (16u * 1024u * 1024u)
+#define DIR_HEADER_SIZE 20u
+#define INDEX_HEADER_SIZE 4u
+#define INDEX_ITEM_SIZE 8u
+#define INDEX_EPOCH_OFFSET 340u
+#define IXT_LEAF 0xfffdu
+#define IXT_ROOT 0xfffeu
+#define IXT_INDEX 0xffffu
 
 #define MODE_HARDDISK        0x00000001u
 #define MODE_SPLIT_ANODES    0x00000002u
@@ -47,7 +55,8 @@
 #define MODE_LONGFN          0x00000400u
 #define MODE_LARGEFILE       0x00000800u
 #define MODE_STORED_GEOM     0x00001000u
-#define MODE_KNOWN           0x00001fffu
+#define MODE_INDEXING        0x00002000u
+#define MODE_KNOWN           0x00003fffu
 
 struct options {
     const char *image;
@@ -97,6 +106,25 @@ struct name_list {
     size_t capacity;
 };
 
+struct directory_block {
+    uint32_t anode;
+    uint32_t block;
+    uint32_t datestamp;
+    uint32_t first_hash;
+    uint32_t last_hash;
+    uint16_t tag;
+    bool has_entries;
+    bool hashes_ordered;
+    bool indexed;
+};
+
+struct directory_index {
+    struct directory_block *blocks;
+    size_t count;
+    size_t capacity;
+    uint32_t anchor;
+};
+
 struct checker {
     FILE *fp;
     uint64_t image_size;
@@ -104,6 +132,8 @@ struct checker {
     uint32_t fs_block_size;
     uint32_t disk_type;
     uint32_t mode;
+    uint32_t root_datestamp;
+    uint32_t index_epoch;
     uint32_t first_reserved;
     uint32_t last_reserved;
     uint32_t reserved_free;
@@ -577,8 +607,8 @@ static bool root_candidate(struct checker *c, uint64_t offset, uint64_t size,
     root_id = be32(root);
     reserved_size = be16(root + 64u);
     root_cluster = be16(root + 66u);
-    if ((boot_id != ID_PFS1 && boot_id != ID_PFS2) ||
-        (root_id != ID_PFS1 && root_id != ID_PFS2) ||
+    if ((boot_id != ID_PFS1 && boot_id != ID_PFS2 && boot_id != ID_PFS3) ||
+        (root_id != ID_PFS1 && root_id != ID_PFS2 && root_id != ID_PFS3) ||
         !power_of_two(reserved_size) || reserved_size < 512u ||
         reserved_size % block_size || !root_cluster || root_cluster > 521u) {
         c->errors = before;
@@ -823,6 +853,14 @@ static bool scan_anode_metadata(struct checker *c)
             free(extension);
             return false;
         }
+        if (c->mode & MODE_INDEXING) {
+            c->index_epoch = be32(extension + INDEX_EPOCH_OFFSET);
+            if (c->index_epoch > c->root_datestamp) {
+                errorf(c, "directory index epoch is newer than the committed root");
+                free(extension);
+                return false;
+            }
+        }
         for (i = 0u; (c->mode & MODE_SUPERINDEX) && i < 16u; ++i) {
             uint32_t super_block = be32(extension + 64u + (size_t)i * 4u);
             uint8_t *super;
@@ -882,6 +920,7 @@ static bool init_volume(struct checker *c)
         !part_read(c, root_relative, root_header, sizeof(root_header))) return false;
     c->disk_type = be32(root_header);
     c->mode = be32(root_header + 4u);
+    c->root_datestamp = be32(root_header + 8u);
     read_bstr(root_header + 20u, 32u, c->volume_name, sizeof(c->volume_name));
     c->last_reserved = be32(root_header + 52u);
     c->first_reserved = be32(root_header + 56u);
@@ -894,15 +933,19 @@ static bool init_volume(struct checker *c)
     c->extension_block = be32(root_header + 88u);
 
     if ((be32(boot) != ID_PFS1 && be32(boot) != c->disk_type) ||
-        (c->disk_type != ID_PFS1 && c->disk_type != ID_PFS2)) {
+        (c->disk_type != ID_PFS1 && c->disk_type != ID_PFS2 && c->disk_type != ID_PFS3)) {
         errorf(c, "boot/root PFS identifiers are invalid or disagree");
+        return false;
+    }
+    if ((c->disk_type == ID_PFS3) != !!(c->mode & MODE_INDEXING)) {
+        errorf(c, "indexed root identifier and MODE_INDEXING disagree");
         return false;
     }
     if (!(c->mode & MODE_HARDDISK) ||
         (c->disk_type == ID_PFS1 && (c->reserved_block_size > 1024u ||
                                      (c->mode & MODE_LARGEFILE))) ||
         ((c->mode & MODE_LARGEFILE) && !(c->mode & MODE_DIR_EXTENSION)) ||
-        ((c->mode & (MODE_SUPERINDEX | MODE_STORED_GEOM)) &&
+        ((c->mode & (MODE_SUPERINDEX | MODE_STORED_GEOM | MODE_INDEXING)) &&
          (!(c->mode & MODE_EXTENSION) || !c->extension_block))) {
         errorf(c, "inconsistent PFS root format, modes or extension");
         return false;
@@ -1208,13 +1251,30 @@ static void names_destroy(struct name_list *list)
     memset(list, 0, sizeof(*list));
 }
 
+static uint32_t directory_upper_byte(uint8_t byte)
+{
+    if ((byte >= 0x61u && byte <= 0x7au) ||
+        (byte >= 0xe0u && byte <= 0xf6u) ||
+        (byte >= 0xf8u && byte <= 0xfeu)) return byte - 0x20u;
+    return byte;
+}
+
+static bool same_directory_name(const char *a, const char *b)
+{
+    while (*a && *b && directory_upper_byte((uint8_t)*a) == directory_upper_byte((uint8_t)*b)) {
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
+
 static bool name_add(struct checker *c, struct name_list *list,
                      const char *name, const char *directory)
 {
     size_t i;
     char *copy;
     for (i = 0u; i < list->count; ++i) {
-        if (!strcasecmp(list->items[i], name)) {
+        if (same_directory_name(list->items[i], name)) {
             errorf(c, "directory '%s' contains duplicate name '%s'", directory, name);
             return false;
         }
@@ -1319,11 +1379,178 @@ static bool check_entry(struct checker *c, const uint8_t *record, size_t record_
     return false;
 }
 
+static uint32_t directory_name_hash(const uint8_t *record)
+{
+    uint32_t hash = 0u;
+    for (size_t i = 0u; i < record[17u]; ++i)
+        hash = hash * 33u + directory_upper_byte(record[18u + i]);
+    return hash;
+}
+
+static bool index_node_layout(struct checker *c, const uint8_t *buffer,
+                              uint32_t anode, const char *path)
+{
+    const uint8_t *items = buffer + DIR_HEADER_SIZE + INDEX_HEADER_SIZE;
+    size_t count = be16(buffer + DIR_HEADER_SIZE + 2u);
+    size_t max_count = (c->reserved_block_size - DIR_HEADER_SIZE - INDEX_HEADER_SIZE) /
+                       INDEX_ITEM_SIZE;
+    if (be16(buffer + DIR_HEADER_SIZE) || count > max_count ||
+        (be16(buffer + 2u) == IXT_ROOT && !count)) {
+        errorf(c, "directory '%s' has invalid index node layout at anode %" PRIu32,
+               path, anode);
+        return false;
+    }
+    for (size_t i = 0u; i < count; ++i) {
+        const uint8_t *item = items + i * INDEX_ITEM_SIZE;
+        uint32_t target = be32(item + 4u);
+        /* The first item's stored key is not a search boundary. */
+        if (!target || target == anode ||
+            (i > 1u && be32(item) <= be32(item - INDEX_ITEM_SIZE))) {
+            errorf(c, "directory '%s' has an invalid index item at anode %" PRIu32,
+                   path, anode);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool record_directory_block(struct checker *c, struct directory_index *index,
+                                   struct directory_block block)
+{
+    if (index->count == index->capacity) {
+        size_t capacity = index->capacity ? index->capacity * 2u : 8u;
+        struct directory_block *blocks = realloc(index->blocks, capacity * sizeof(*blocks));
+        if (!blocks) {
+            errorf(c, "out of memory recording directory index blocks");
+            return false;
+        }
+        index->blocks = blocks;
+        index->capacity = capacity;
+    }
+    index->blocks[index->count++] = block;
+    return true;
+}
+
+static int compare_directory_anodes(const void *left, const void *right)
+{
+    const struct directory_block *a = left, *b = right;
+    return (a->anode > b->anode) - (a->anode < b->anode);
+}
+
+static struct directory_block *directory_block_at(struct directory_index *index,
+                                                   uint32_t anode)
+{
+    struct directory_block key = {.anode = anode};
+    return bsearch(&key, index->blocks, index->count, sizeof(*index->blocks),
+                   compare_directory_anodes);
+}
+
+static bool check_index_tree(struct checker *c, struct directory_index *index,
+                             struct directory_block *node, uint16_t tag,
+                             uint64_t lower, uint64_t upper, bool require_items,
+                             const char *path)
+{
+    uint8_t buffer[4096];
+    const uint8_t *items = buffer + DIR_HEADER_SIZE + INDEX_HEADER_SIZE;
+    size_t count;
+    if (!node || node->tag != tag || node->indexed ||
+        (tag != IXT_LEAF && (node->has_entries || node->datestamp < c->index_epoch))) {
+        errorf(c, "directory '%s' has an invalid or repeated index reference", path);
+        return false;
+    }
+    node->indexed = true;
+    if (tag == IXT_LEAF) {
+        if (!node->hashes_ordered || (node->has_entries &&
+            (node->first_hash < lower || node->last_hash >= upper))) {
+            errorf(c, "directory '%s' has out-of-order or out-of-range leaf hashes at anode %"
+                   PRIu32, path, node->anode);
+            return false;
+        }
+        return true;
+    }
+    if (!reserved_read(c, node->block, buffer) ||
+        !index_node_layout(c, buffer, node->anode, path)) return false;
+    count = be16(buffer + DIR_HEADER_SIZE + 2u);
+    if ((!count && require_items) || (count && be32(items) < lower)) {
+        errorf(c, "directory '%s' has an empty or out-of-range child index at anode %"
+               PRIu32, path, node->anode);
+        return false;
+    }
+    for (size_t i = 0u; i < count; ++i) {
+        const uint8_t *item = items + i * INDEX_ITEM_SIZE;
+        uint64_t from = i ? be32(item) : lower;
+        uint64_t to = i + 1u < count ? be32(item + INDEX_ITEM_SIZE) : upper;
+        if (from >= to || from < lower || to > upper) {
+            errorf(c, "directory '%s' has invalid index key ranges at anode %" PRIu32,
+                   path, node->anode);
+            return false;
+        }
+        if (!check_index_tree(c, index, directory_block_at(index, be32(item + 4u)),
+                              tag == IXT_ROOT ? IXT_INDEX : IXT_LEAF,
+                              from, to, tag == IXT_ROOT && count > 1u, path)) return false;
+    }
+    return true;
+}
+
+static void check_directory_index(struct checker *c, struct directory_index *index,
+                                  uint32_t head, const char *path)
+{
+    struct directory_block *anchor = NULL;
+    bool stale = false;
+    if (!index->count) return;
+    qsort(index->blocks, index->count, sizeof(*index->blocks), compare_directory_anodes);
+    if (index->anchor) {
+        anchor = directory_block_at(index, index->anchor);
+        if (!anchor || anchor->tag < IXT_ROOT) {
+            errorf(c, "directory '%s' has an invalid index anchor %" PRIu32,
+                   path, index->anchor);
+            return;
+        }
+        stale = anchor->datestamp < c->index_epoch;
+    } else {
+        /* The handler's unfinished reindex keeps its anchor in memory. */
+        size_t roots = 0u, parts = 0u;
+        struct directory_block *root = NULL, *part = NULL;
+        for (size_t i = 0u; i < index->count; ++i) {
+            struct directory_block *node = &index->blocks[i];
+            if (node->datestamp < c->index_epoch) continue;
+            if (node->tag == IXT_ROOT) {
+                ++roots;
+                root = node;
+            }
+            if (node->tag == IXT_INDEX) {
+                ++parts;
+                part = node;
+            }
+        }
+        if (roots > 1u || (!roots && parts > 1u)) {
+            errorf(c, "directory '%s' has no unique shadow index anchor", path);
+            return;
+        }
+        anchor = roots ? root : part;
+    }
+    if (anchor && !stale &&
+        !check_index_tree(c, index, anchor, anchor->tag, 0u, UINT64_C(0x100000000),
+                          false, path)) return;
+    for (size_t i = 0u; i < index->count; ++i) {
+        const struct directory_block *node = &index->blocks[i];
+        if (node->anode == head || node->indexed) continue;
+        /* Deleting an entry can dirty a leaf whose old anchor remains stale. */
+        if (stale && node->tag == IXT_LEAF) continue;
+        if ((node->tag && node->datestamp >= c->index_epoch) ||
+            (index->anchor && !stale && (node->tag || node->has_entries))) {
+            errorf(c, "directory '%s' has an unreferenced index block or entry block at anode %"
+                   PRIu32, path, node->anode);
+        }
+    }
+}
+
 static bool check_directory(struct checker *c, uint32_t head, uint32_t expected_parent,
                             const char *path, unsigned depth, bool hard_link)
 {
     struct u32set chain = {0};
     struct name_list names = {0};
+    struct directory_index index = {0};
     uint32_t current = head, steps = 0u;
     bool directory_seen, ok = true;
     if (!head || depth > MAX_DEPTH) {
@@ -1363,7 +1590,8 @@ static bool check_directory(struct checker *c, uint32_t head, uint32_t expected_
             ok = false;
             break;
         }
-        if (!clusters || !block || block == 0xffffffffu) {
+        if (!clusters || !block || block == UINT32_MAX ||
+            ((c->mode & MODE_INDEXING) && clusters != 1u)) {
             errorf(c, "directory '%s' has invalid anode geometry at %" PRIu32,
                    path, current);
             ok = false;
@@ -1372,7 +1600,9 @@ static bool check_directory(struct checker *c, uint32_t head, uint32_t expected_
         for (offset = 0u; offset < clusters; ++offset) {
             uint32_t directory_block = block + offset;
             uint8_t *buffer;
-            size_t position = 20u;
+            size_t position = DIR_HEADER_SIZE;
+            struct directory_block node = {.anode = current, .block = directory_block,
+                                           .hashes_ordered = true};
             if (!mark_reserved(c, directory_block, "directory", false)) {
                 ok = false;
                 break;
@@ -1402,9 +1632,33 @@ static bool check_directory(struct checker *c, uint32_t head, uint32_t expected_
             if (!hard_link && be32(buffer + 16u) != expected_parent)
                 errorf(c, "directory '%s' records parent %" PRIu32 " instead of %" PRIu32,
                        path, be32(buffer + 16u), expected_parent);
+            if (c->mode & MODE_INDEXING) {
+                node.tag = be16(buffer + 2u);
+                node.datestamp = be32(buffer + 4u);
+                if ((node.tag && node.tag < IXT_LEAF) || (current == head && node.tag) ||
+                    (node.tag >= IXT_ROOT && node.datestamp > c->root_datestamp)) {
+                    errorf(c, "directory '%s' has an invalid index tag or datestamp at anode %"
+                           PRIu32, path, current);
+                    free(buffer);
+                    ok = false;
+                    break;
+                }
+                if (current == head) index.anchor = be32(buffer + 8u);
+                if (node.tag >= IXT_ROOT &&
+                    (node.datestamp >= c->index_epoch || !buffer[position])) {
+                    if (node.datestamp < c->index_epoch)
+                        (void)index_node_layout(c, buffer, current, path);
+                    if (!record_directory_block(c, &index, node)) ok = false;
+                    free(buffer);
+                    if (!ok) break;
+                    continue;
+                }
+            }
             while (position < c->reserved_block_size && buffer[position]) {
                 size_t record_size = buffer[position];
-                if (record_size < 20u || record_size > c->reserved_block_size - position) {
+                if (record_size < 20u || record_size > c->reserved_block_size - position ||
+                    ((c->mode & MODE_INDEXING) && ((record_size & 1u) ||
+                     record_size == c->reserved_block_size - position))) {
                     errorf(c, "directory block %" PRIu32
                            " has invalid entry size %zu at offset %zu",
                            directory_block, record_size, position);
@@ -1416,14 +1670,25 @@ static bool check_directory(struct checker *c, uint32_t head, uint32_t expected_
                     ok = false;
                     break;
                 }
+                if (node.tag == IXT_LEAF) {
+                    uint32_t hash = directory_name_hash(buffer + position);
+                    if (!node.has_entries) node.first_hash = hash;
+                    else if (hash < node.last_hash) node.hashes_ordered = false;
+                    node.last_hash = hash;
+                }
+                node.has_entries = true;
                 position += record_size;
             }
             free(buffer);
+            if (ok && (c->mode & MODE_INDEXING) &&
+                !record_directory_block(c, &index, node)) ok = false;
             if (!ok) break;
         }
         if (!ok) break;
         current = next;
     }
+    if (ok && (c->mode & MODE_INDEXING)) check_directory_index(c, &index, head, path);
+    free(index.blocks);
     names_destroy(&names);
     set_destroy(&chain);
     return ok;

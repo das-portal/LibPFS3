@@ -1,3 +1,11 @@
+fusepfs3 (0.19.0~dev1-1) trixie; urgency=high
+
+  * Support indexed PFS3 with native-compatible, journalled directory repacking.
+  * Add indexed and indexed-large-file RDB profiles and cross-handler qualification.
+  * Preserve fail-closed behavior for old diagnostic raw writers.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Tue, 29 Dec 2026 17:52:00 +0000
+
 fusepfs3 (0.18.0~dev3-1) trixie; urgency=high
 
   * Guard incompatible legacy diagnostic writers against unsafe mutations.

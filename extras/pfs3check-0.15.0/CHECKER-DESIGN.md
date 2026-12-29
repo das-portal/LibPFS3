@@ -30,6 +30,13 @@ The earlier libPFS3 writer verifier checked reachable directory clusters but
 did not prove that every allocated reserved cluster was reachable. This design
 adds that reverse comparison for the supported feature profile.
 
+On indexed volumes the anode chain still determines directory ownership and
+allocation. The checker separately cross-references current index pointers
+against that chain and verifies hash ranges against the names read from DB
+leaves. On-disk index associations from before the root extension's indexing
+epoch have expired. The checker validates their metadata layout and checks the
+physical directory records and allocation independently.
+
 ## Failure policy
 
 Definite inconsistency produces exit status 1. A feature whose complete

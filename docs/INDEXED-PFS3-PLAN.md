@@ -2,9 +2,9 @@
 
 Baseline: dev/0.18-stability, 0.18.0-dev3, remote commit
 `72c067c171766fcff8bc9833f7a7086ad652ecb8`, CI run 52575699178
-(all six jobs passed). This branch starts with an implementation plan only,
-not indexed filesystem support. Do not advertise indexed writes or enable
-indexing on user media until all gates pass.
+(all six jobs passed). The branch now implements the 0.19.0-dev1 compatibility approach below.
+It is an experimental candidate: require the exact commit's CI and external
+qualification before using valuable media.
 
 Native reference: tonioni/pfs3aio commit
 `28c409fcc118fe34cf650077480caed6e5887c86` (same pinned handler shipped in
@@ -49,8 +49,8 @@ and tests/live/{setindexing,volume_probe,pfsdoctor_indexing}_live.c.
 
 ## Gate B: safe host mutation
 
-Design a journalled indexed-directory writer or a verified native-compatible
-index invalidation/reconstruction strategy before enabling writes. A plain
+Implemented journalled native-compatible index invalidation on touched
+directories. This intentionally does not maintain B-tree acceleration on Linux. A plain
 legacy dirblock rewrite can invalidate index references and free allocations.
 Cover create/delete, rename within and between directories, case folding/hash
 collisions, leaf splitting, two-level trees, anchor updates, abort and recovery,
