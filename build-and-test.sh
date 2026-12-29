@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 ROOT=$PWD
-OUT=$(mktemp -d "$ROOT/diagnostics-0.18.0-dev2-XXXXXX")
+OUT=$(mktemp -d "$ROOT/diagnostics-0.18.0-dev3-XXXXXX")
 exec > >(tee "$OUT/session.log") 2>&1
 finish() {
     status=$?
@@ -36,6 +36,8 @@ make test-core | tee "$OUT/core-regression.log"
 make safety-test | tee "$OUT/safety-regression.log"
 make -C extras/pfs3check-0.15.0 test | tee "$OUT/independent-checker.log"
 python3 tests/image_creation.py | tee "$OUT/image-creation.log"
+python3 tests/legacy_writer_guard.py | tee "$OUT/legacy-writer-guard.log"
+python3 tests/profile_operations.py | tee "$OUT/profile-operations.log"
 make large-test | tee "$OUT/large-regression.log"
 set +e
 python3 tests/mounted_regression.py | tee "$OUT/mounted-regression.log"

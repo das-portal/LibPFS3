@@ -1,3 +1,19 @@
+# 0.18.0-dev3 — diagnostic writer safety and manual backups
+
+- Reject PFS2 large-file profiles in legacy raw-mutation diagnostics; use
+  the journalled production API and the new `tests/profile_operations.py`
+  regression instead. The previously damaged images are not repaired by this update.
+- AmiDisk Toolbox no longer creates automatic full-image backups at mount time.
+  Keep independently verified backups; recovery journalling remains enabled.
+  Explicit standalone FUSE CLI backups remain supported.
+- PFS1/PFS2 deterministic production CLI qualification checks exact file bytes,
+  directory contents, sizes, protection bits and comments against a host model.
+
+This is a development candidate, not a stable release. Indexed PFS3 directory
+writes remain unsupported; native Amiberry/Workbench qualification on disposable
+copies is still required. Never let the emulator and host mount write the same
+image concurrently.
+
 # 0.15.0-rc3 — pathname data-loss fix
 
 Avoid writable use of RC2. Opening `/dir/foreign:victim` with truncation

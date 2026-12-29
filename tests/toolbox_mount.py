@@ -41,9 +41,7 @@ with tempfile.TemporaryDirectory() as folder:
         win.rw.setChecked(True)
         win.toggle()
         until(lambda:win.mounted)
-        backup = next(win.backup.glob('*.bak'))
-        assert backup.stat().st_size == 64*(1<<30)
-        assert backup.stat().st_blocks*512 < 128*hdf.MIB
+        assert not win.backup.exists()
         assert shutil.disk_usage(win.mount).total > 31*(1<<30)
         import_items(win.mount, win.folder, [src])
         try:
@@ -66,8 +64,10 @@ with tempfile.TemporaryDirectory() as folder:
         win.toggle()
         until(lambda:win.process is None)
         hdf.verify(disk, 2)
-        hdf.verify(backup, 2)
-        print('PASS Qt 64 GiB sparse backup, mounted partition above 32 GiB')
+        journal = Path(str(disk)+'.pfs3-undo')
+        assert journal.exists() and journal.stat().st_size == 0
+        assert not win.backup.exists()
+        print('PASS Qt writable mount leaves no full-image backup and keeps clean journal marker')
         print('PASS Qt writable mount, folder import, duplicate refusal, browse and read-only remount')
     finally:
         if win.process:

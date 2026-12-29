@@ -678,10 +678,18 @@ static bool verify_content(struct pfs3_volume *v,const char *name,size_t size,ui
 }
 static bool sync_image(struct pfs3_image *im){return fflush(im->fp)==0&&fsync(fileno(im->fp))==0;}
 static void usage(void){puts("pfs3compat - experimental real-volume write compatibility suite\n\nUsage:\n  pfs3compat IMAGE.hdf [--partition N|--partition-name NAME|--raw]\n\nIMPORTANT: IMAGE is modified in place. Use only a disposable HDF copy.\nThe suite creates six root files (0 B through 64 KiB), writes real data blocks,\nsets comments/protection bits, reopens the image, verifies every byte, then runs\na full read-only traversal verification. Existing files are never modified.");}
+/* This legacy writer encodes classic directory records only.  Keep its
+ * supported classic workflow, but refuse profiles whose packed fsizex field
+ * it cannot preserve before it performs any write. */
+static bool legacy_write_profile_supported(const struct pfs3_volume *v,
+                                           struct pfs3_error *e){
+    if(v->large_file){snprintf(e->message,sizeof(e->message),"legacy raw writer refuses PFS2 large-file volumes (directory extensions unsupported)");return false;}
+    return pfs3_volume_write_supported(v,e);
+}
 int main(int argc,char **argv){
     if(argc<2){usage();return 2;}const char *path=argv[1];struct pfs3_open_options opt={0};for(int i=2;i<argc;++i){if(!strcmp(argv[i],"--raw"))opt.raw=true;else if(!strcmp(argv[i],"--partition")&&i+1<argc){opt.partition_set=true;opt.partition_index=(unsigned)strtoul(argv[++i],NULL,0);}else if(!strcmp(argv[i],"--partition-name")&&i+1<argc){opt.partition_name_set=true;snprintf(opt.partition_name,sizeof(opt.partition_name),"%s",argv[++i]);}else{fprintf(stderr,"bad option: %s\n",argv[i]);return 2;}}
     struct stat st;if(lstat(path,&st)!=0||!S_ISREG(st.st_mode)||S_ISLNK(st.st_mode)){fprintf(stderr,"error: IMAGE must be a regular non-symlink file\n");return 1;}
-    struct pfs3_image im;struct pfs3_volume v;struct pfs3_error e={{0}};if(!pfs3_image_open_rw(&im,path,&e)||!pfs3_volume_open(&v,&im,&opt,&e)){fprintf(stderr,"open failed: %s\n",e.message);return 1;}
+    struct pfs3_image im;struct pfs3_volume v;struct pfs3_error e={{0}};if(!pfs3_image_open_rw(&im,path,&e)||!pfs3_volume_open(&v,&im,&opt,&e)){fprintf(stderr,"open failed: %s\n",e.message);return 1;}if(!legacy_write_profile_supported(&v,&e)){fprintf(stderr,"write refused: %s\n",e.message);pfs3_image_close(&im);return 1;}
     struct verify_ctx before;if(!traversal_verify(&v,&e,&before)){fprintf(stderr,"pre-write verify failed: %s\n",e.message);pfs3_image_close(&im);return 1;}printf("PASS: pre-write traversal (%" PRIu64 " files, %" PRIu64 " directories)\n",before.files,before.dirs);
     struct {const char *name;size_t size;uint32_t seed;uint8_t prot;const char *comment;uint64_t hash;} t[]={
       {"LP3.ZERO",0,1,0,"libpfs3 zero-byte compatibility file",0},{"LP3.ONE",1,2,0,"libpfs3 one-byte compatibility file",0},{"LP3.127",127,3,0,"libpfs3 127-byte compatibility file",0},{"LP3.512",512,4,0,"libpfs3 one-block compatibility file",0},{"LP3.4K",4096,5,0,"libpfs3 multi-block compatibility file",0},{"LP3.64K",65536,6,0,"libpfs3 64 KiB compatibility file",0}};

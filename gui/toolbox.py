@@ -702,11 +702,12 @@ class Toolbox(QWidget):
             if self.rw.isChecked():
                 if QMessageBox.question(self, 'Experimental writes',
                         'Close the emulator and all other users of this image first.\n'
-                        'Use a disposable copy. A verified backup will be made in\n'+str(self.backup)+
-                        '\n\nContinue?', QMessageBox.Yes|QMessageBox.No, QMessageBox.No)!=QMessageBox.Yes:
+                        'The GUI will not make a full-image backup. Make and verify\n'
+                        'your own backup first, or use a disposable copy.\n\n'
+                        'The transaction journal remains enabled for write recovery.\n\n'
+                        'Continue?', QMessageBox.Yes|QMessageBox.No, QMessageBox.No)!=QMessageBox.Yes:
                     return
-                self.backup.mkdir(mode=0o700, parents=True, exist_ok=True)
-                args += ['--read-write', '--backup-dir', self.backup]
+                args += ['--read-write', '--no-backup']
             self.log = tempfile.TemporaryFile()
             self.mount = Path(tempfile.mkdtemp(prefix='AmiDisk-'))
             self.process = subprocess.Popen(args+[self.image, self.mount], stdout=self.log, stderr=self.log)
@@ -716,7 +717,7 @@ class Toolbox(QWidget):
         self.folder = Path()
         for w in self.locked+[self.mountButton]:
             w.setEnabled(False)
-        self.status.setText('Backing up…' if self.rw.isChecked() else 'Mounting…')
+        self.status.setText('Mounting…')
         self.note.setText('Please wait…')
         self.timer.start(350)
 
@@ -750,7 +751,7 @@ class Toolbox(QWidget):
             self.mountButton.setText('⏏   Unmount')
             self.status.setText('●  Mounted')
             self.status.setStyleSheet('color:#087e42')
-            self.note.setText('✓  Backup verified' if self.rw.isChecked() else 'Read-only')
+            self.note.setText('✓  Writable mount; no full-image backup' if self.rw.isChecked() else 'Read-only')
             self.explore.setEnabled(True)
             self.drop.setText('⇧   Drop files and folders here' if self.rw.isChecked() else 'Read-only   •   Browse or copy files out')
             self.refresh()

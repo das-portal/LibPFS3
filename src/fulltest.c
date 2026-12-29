@@ -121,6 +121,11 @@ static bool full_open(struct test_state *state, bool writable)
         pfs3_image_close(&state->image);
         return false;
     }
+    if (writable && !legacy_write_profile_supported(&state->volume,
+                                                     &state->error)) {
+        pfs3_image_close(&state->image);
+        return false;
+    }
     return true;
 }
 

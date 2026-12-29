@@ -249,12 +249,14 @@ int main(int argc,char **argv)
         else{fprintf(stderr,"unknown/incomplete option: %s\n",argv[i]);return 2;}
     }
     if(!pfs3_image_open(&sim,src,&e)||!pfs3_volume_open(&sv,&sim,&opt,&e)){fprintf(stderr,"source open failed: %s\n",e.message);return 1;}
+    if(sv.large_file){fprintf(stderr,"write refused: pfs3probe raw directory writer does not support PFS2 large-file extensions\n");pfs3_image_close(&sim);return 1;}
     if(!traversal_verify(&sv,&e)){fprintf(stderr,"source verify failed: %s\n",e.message);pfs3_image_close(&sim);return 1;}
     if(pfs3_lookup_path(&sv,name,&de,&root,&e)){fprintf(stderr,"error: %s already exists in source root\n",name);pfs3_image_close(&sim);return 1;}
     pfs3_image_close(&sim);
     printf("PASS: source traversal verification\nCopying %s -> %s\n",src,dst);
     if(!copy_file(src,dst,copyerr,sizeof(copyerr))){fprintf(stderr,"copy failed: %s\n",copyerr);return 1;}
     if(!pfs3_image_open_rw(&dim,dst,&e)||!pfs3_volume_open(&dv,&dim,&opt,&e)){fprintf(stderr,"destination open failed: %s\n",e.message);unlink(dst);return 1;}
+    if(!pfs3_volume_write_supported(&dv,&e)){fprintf(stderr,"write refused: %s\n",e.message);pfs3_image_close(&dim);unlink(dst);return 1;}
     fc.name=name;fc.found=false;if(!pfs3_list_directory(&dv,PFS3_ANODE_ROOTDIR,find_cb,&fc,&e)){fprintf(stderr,"root scan failed: %s\n",e.message);goto rollback;}
     if(fc.found){fprintf(stderr,"name already exists in destination\n");goto rollback;}
     if(!reserve_free_anode(&dv,&anode,&e)){fprintf(stderr,"anode allocation failed: %s\n",e.message);goto rollback;}

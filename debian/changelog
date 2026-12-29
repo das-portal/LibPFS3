@@ -1,3 +1,11 @@
+fusepfs3 (0.18.0~dev3-1) trixie; urgency=high
+
+  * Guard incompatible legacy diagnostic writers against unsafe mutations.
+  * Stop automatic full-image backups in AmiDisk Toolbox; retain journals.
+  * Add deterministic PFS1/PFS2 production CLI qualification.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Tue, 29 Dec 2026 17:30:00 +0000
+
 fusepfs3 (0.18.0~dev2-1) trixie; urgency=high
 
   * Support 64 GiB emulator disks, WHDLoad presets and sparse backups.
