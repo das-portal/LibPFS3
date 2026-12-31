@@ -4,17 +4,20 @@ from pathlib import Path
 import sys
 import tempfile
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'gui'))
-from toolbox import QApplication, QSettings, Toolbox, Wizard, QIcon, STYLE, browser_icon, hdf
+from toolbox import QApplication, QSettings, Toolbox, Wizard, QIcon, STYLE, browser_icon, hdf, UsageTile
 
 
 def fake_run(*args):
     if '--probe' in args:
         return '1\tDH0\tx\t16777216\n2\tDH1\tx\t33554432'
     if 'info' in args:
-        return ('Volume name: Games\nFree blocks: 10000\nAlways-free reserve: 64\n'
+        blocks = 32768 if args[-1]=='1' else 65536
+        return (f'Volume name: Games\nVolume logical blocks: {blocks} blocks\n'
+                'Free blocks: 10000\nAlways-free reserve: 64\n'
                 'Filesystem block: 512 bytes\nOptions: HARDDISK\nRoot disk type: PFS1')
     raise AssertionError(args)
 
@@ -35,6 +38,10 @@ with tempfile.TemporaryDirectory() as folder:
     symlink.symlink_to(a)
     settings.setValue('recent', [str(dead), str(a), str(b), str(a), str(symlink)])
     settings.sync()
+    empty, full = UsageTile('Empty', 8192, 8192), UsageTile('Full', 8192, -10)
+    assert empty.used_fraction == 0 and full.used_fraction == 1
+    full.set_usage(8192, 99999)
+    assert full.used_fraction == 0
     win = Toolbox()
     win.resize(960, 720)
     win.show()
@@ -50,6 +57,10 @@ with tempfile.TemporaryDirectory() as folder:
         assert win.image == b and win.recent == [str(b), str(a)]
         win.select(1)
         assert win.idx == '2' and win.mountButton.isEnabled()
+        meter = win.parts.itemAt(1).widget()
+        assert meter.capacity == 33554432 and meter.available == (10000-64)*512
+        assert meter.used+meter.available == meter.capacity
+        assert 'allocated on Linux' in win.desc.text() and 'virtual image capacity' in win.desc.text()
         assert not win.rw.isChecked()
         assert win.check.isEnabled() and not win.addFiles.isEnabled()
         assert win.browser.currentWidget() == win.empty
@@ -64,6 +75,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert win.recent == [] and win.image == b and b.exists()
         assert not win.recentMenu.actions()[0].isEnabled()
         win.load(b)
+        win.select(1)
         assert win.recent == [str(b)]
     # Browse an ordinary disposable directory to test presentation only.
     win.mount = root/'browser'
@@ -77,8 +89,17 @@ with tempfile.TemporaryDirectory() as folder:
     win.process.poll.return_value = None
     for widget in win.locked + [win.mountButton]:
         widget.setEnabled(False)
-    with patch('toolbox.os.path.ismount', return_value=True):
+    live = SimpleNamespace(f_frsize=512, f_bsize=512, f_blocks=65536, f_bavail=9000)
+    with patch('toolbox.os.path.ismount', return_value=True), patch('toolbox.os.statvfs', return_value=live):
         win.poll()
+        assert win.parts.itemAt(1).widget().available == 9000*512
+        live.f_bavail = 8000
+        win.last_usage_refresh = 0
+        win.poll()
+        assert win.parts.itemAt(1).widget().available == 8000*512
+        live.f_blocks = 99999  # unrelated host filesystem must never be displayed
+        win.update_mounted_usage()
+        assert win.parts.itemAt(1).widget().available == 8000*512
     assert win.mounted and win.mountButton.text() == 'Close disk'
     assert not win.recentButton.isEnabled() and win.explore.isEnabled()
     app.processEvents()
@@ -145,4 +166,4 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(wizard.rows) == 2 and sum(row[1] for row in wizard.rows) == 63
     wizard.close()
     win.close()
-    print('PASS recent images, cleanup, selection, duplicate names, native icons, browsing, write guards and wizard navigation')
+    print('PASS recent images, usage meters, live refresh, native icons, browsing, write guards and wizard navigation')

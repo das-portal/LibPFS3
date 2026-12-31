@@ -6,14 +6,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 try:
-    from PySide6.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread, QFileInfo, QMimeDatabase
-    from PySide6.QtGui import QIcon, QDesktopServices
+    from PySide6.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread, QFileInfo, QMimeDatabase, QRectF
+    from PySide6.QtGui import QIcon, QDesktopServices, QPainter, QPalette, QPen
     from PySide6.QtWidgets import *
 except ImportError:
-    from PyQt5.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread, QFileInfo, QMimeDatabase
-    from PyQt5.QtGui import QIcon, QDesktopServices
+    from PyQt5.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread, QFileInfo, QMimeDatabase, QRectF
+    from PyQt5.QtGui import QIcon, QDesktopServices, QPainter, QPalette, QPen
     from PyQt5.QtWidgets import *
 import hdf
 
@@ -147,6 +148,73 @@ def tile(title, i, active=False):
     b.setCheckable(True)
     b.setChecked(active)
     return b
+
+
+def usage_size(n, reference=0):
+    """Human readable byte count; use GiB for large volumes and preserve small amounts."""
+    if n >= 1024*hdf.MIB or (reference >= 1024*hdf.MIB and n >= 10*hdf.MIB):
+        return f'{n/(1024*hdf.MIB):.2f} GiB'
+    if 0 < n < hdf.MIB:
+        return f'{max(1, round(n/1024))} KiB'
+    return f'{n/hdf.MIB:.1f} MiB'
+
+
+class UsageTile(QPushButton):
+    """Selectable partition with a genuine used/free meter, even while mounted."""
+    def __init__(self, title, total, available, active=False):
+        super().__init__(title)
+        self.title = title
+        self.setAutoDefault(False)
+        self.setCheckable(True)
+        self.setChecked(active)
+        self.setMinimumHeight(70)
+        self.setMinimumWidth(55)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.set_usage(total, available)
+
+    def set_usage(self, total, available):
+        self.capacity = max(0, total)
+        self.available = max(0, min(self.capacity, available))
+        self.used = self.capacity-self.available
+        self.used_fraction = self.used/self.capacity if self.capacity else 0
+        self.summary = f'{usage_size(self.used, self.capacity)} used  ·  {usage_size(self.available, self.capacity)} free'
+        details = (f'{self.title} — {usage_size(self.capacity)} virtual capacity\n'
+                   f'{self.summary}\nUsed includes file system overhead and reserved space.')
+        self.setToolTip(details)
+        self.setAccessibleName(self.title)
+        self.setAccessibleDescription(details)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pal = self.palette()
+        group = QPalette.Active
+        base = pal.color(group, QPalette.Base)
+        outline = pal.color(group, QPalette.Highlight if self.isChecked() else QPalette.Mid)
+        text_color = pal.color(group, QPalette.Text)
+        accent = pal.color(group, QPalette.Highlight)
+        track = pal.color(group, QPalette.Midlight)
+        frame = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setPen(QPen(outline, 2 if self.isChecked() or self.hasFocus() else 1))
+        painter.setBrush(base)
+        painter.drawRoundedRect(frame, 5, 5)
+        painter.setPen(text_color)
+        width = max(0, self.width()-16)
+        metrics = painter.fontMetrics()
+        title = f'{self.title}  ·  {usage_size(self.capacity)}'
+        painter.drawText(QRectF(8, 5, width, 21), Qt.AlignCenter,
+                         metrics.elidedText(title, Qt.ElideRight, width))
+        painter.drawText(QRectF(8, 27, width, 20), Qt.AlignCenter,
+                         metrics.elidedText(self.summary, Qt.ElideRight, width))
+        bar = QRectF(8, self.height()-18, width, 10)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(bar, 3, 3)
+        if self.used_fraction:
+            painter.setBrush(accent)
+            painter.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width()*self.used_fraction, bar.height()), 3, 3)
+        painter.end()
 
 
 class Job(QThread):
@@ -675,6 +743,7 @@ class Toolbox(QWidget):
         self.explore = button('Open in file manager', self.explorer)
         row.addWidget(self.explore)
         self.reset_browser('Open or create a disk image to get started.')
+        self.last_usage_refresh = 0.0
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
 
@@ -761,14 +830,17 @@ class Toolbox(QWidget):
                 opts = ['--raw'] if idx=='raw' else ['--partition', str(int(idx))]
                 info = hdf.run(hdf.BIN/'pfs3tool', 'info', path, *opts)
                 data = dict(x.split(':', 1) for x in info.splitlines() if ':' in x)
-                free = (int(data['Free blocks'])-int(data['Always-free reserve']))*int(data['Filesystem block'].split()[0])
+                block = int(data['Filesystem block'].split()[0])
+                capacity = int(data['Volume logical blocks'].split()[0])*block
+                free = max(0, int(data['Free blocks'])-int(data['Always-free reserve']))*block
+                free = min(capacity, free)
                 flavor = ('Indexed PFS3' + (' + large files' if 'LARGEFILE' in data['Options'] else '')
                           if 'INDEXING' in data['Options'] else 'Large-file PFS2'
                           if 'LARGEFILE' in data['Options'] else data['Root disk type'].split()[0])
-                parts.append((idx, dev, data['Volume name'].strip(), int(size), free, flavor))
+                parts.append((idx, dev, data['Volume name'].strip(), int(size), free, flavor, capacity))
             if not parts:
                 raise ValueError('No PFS3 volumes')
-            total = path.stat().st_size
+            stat = path.stat()
         except Exception as exc:
             self.history()
             QMessageBox.warning(self, 'Cannot open image', str(exc))
@@ -779,9 +851,8 @@ class Toolbox(QWidget):
         self.history()
         self.name.setText(path.name)
         self.name.setToolTip(str(path))
-        self.desc.setText(space(total/hdf.MIB)+'    •    '+('Single volume' if parts[0][0]=='raw'
-                          else 'Partitioned disk (PFS volumes)'))
         self.volumes = parts
+        self.update_image_usage(stat)
         self.diskControls.show()
         self.free.show()
         self.check.setEnabled(True)
@@ -794,13 +865,13 @@ class Toolbox(QWidget):
             old = self.parts.takeAt(0).widget()
             old.hide()
             old.deleteLater()
-        for k, (idx, dev, name, size, _, _) in enumerate(self.volumes):
-            b = tile(('' if idx=='raw' else dev+'   ')+name+'\n'+space(size/hdf.MIB), k, k==i)
+        for k, (idx, dev, name, size, free, _, capacity) in enumerate(self.volumes):
+            b = UsageTile(('' if idx=='raw' else dev+'   ')+name, capacity, free, k==i)
             b.clicked.connect(lambda checked=False, k=k:self.select(k))
             self.parts.addWidget(b, max(1, size//1024))
-        self.idx, dev, name, size, free, self.flavor = self.volumes[i]
+        self.idx, dev, name, size, free, self.flavor, capacity = self.volumes[i]
         self.volume.setText(name+':')
-        self.free.setText(self.flavor+'   •   '+space(free/hdf.MIB)+' available at open')
+        self.show_volume_usage(capacity, free)
         self.status.setText('Not open')
         self.status.setStyleSheet('')
         self.rw.setChecked(False)
@@ -809,6 +880,45 @@ class Toolbox(QWidget):
         self.drop.setText('To add files, tick Allow changes before browsing.' if self.rw.isEnabled()
                           else 'Backup images can only be opened read-only.')
         self.note.setText('Read-only by default')
+
+    def update_image_usage(self, stat=None):
+        try:
+            stat = stat if stat is not None else self.image.stat()
+        except OSError:
+            return
+        text = f'{usage_size(stat.st_size)} virtual image capacity'
+        if hasattr(stat, 'st_blocks'):
+            text += f'  •  {usage_size(stat.st_blocks*512)} allocated on Linux'
+        text += '  •  ' + ('Single volume' if self.volumes[0][0]=='raw' else 'Partitioned disk (PFS volumes)')
+        self.desc.setText(text)
+        self.desc.setToolTip('Virtual capacity is the image file length. Linux allocation is the host file’s allocated blocks; sparse files can occupy much less space.')
+
+    def show_volume_usage(self, capacity, available):
+        self.free.setText(f'{self.flavor}  •  {usage_size(capacity-available, capacity)} used (incl. reserved)'
+                          f'  •  {usage_size(available, capacity)} free')
+        self.free.setWordWrap(True)
+
+    def update_mounted_usage(self):
+        """Refresh the selected volume only; never interpret the host mount directory as the HDF."""
+        self.last_usage_refresh = time.monotonic()
+        if not self.mounted or not self.mountButton.isEnabled():
+            return
+        try:
+            if not os.path.ismount(self.mount):
+                return
+            stat = os.statvfs(self.mount)
+            block = stat.f_frsize or stat.f_bsize
+            capacity = stat.f_blocks*block
+            idx, dev, name, size, _, flavor, expected = self.volumes[self.selected]
+            if capacity != expected or not os.path.ismount(self.mount):
+                return
+            available = max(0, min(capacity, stat.f_bavail*block))
+        except OSError:
+            return
+        self.volumes[self.selected] = (idx, dev, name, size, available, flavor, capacity)
+        self.parts.itemAt(self.selected).widget().set_usage(capacity, available)
+        self.show_volume_usage(capacity, available)
+        self.update_image_usage()
 
     def verify(self):
         task(self, 'Checking selected volume and reading file data…',
@@ -902,6 +1012,8 @@ class Toolbox(QWidget):
             self.explore.setEnabled(True)
             self.drop.setText('Drop files or folders here to add them.' if self.rw.isChecked() else 'Browse files, or open in your file manager to copy them out.')
             self.refresh()
+        elif self.mounted and not self.busy and time.monotonic()-self.last_usage_refresh >= 2:
+            self.update_mounted_usage()
 
     def refresh(self):
         self.files.clear()
@@ -918,7 +1030,7 @@ class Toolbox(QWidget):
             self.addFolder.setEnabled(self.mounted and self.rw.isChecked())
             self.empty.setText('This folder is empty.')
             self.browser.setCurrentWidget(self.files if self.files.count() else self.empty)
-            self.free.setText(self.flavor+'   •   '+space(shutil.disk_usage(self.mount).free/hdf.MIB)+' free')
+            self.update_mounted_usage()
         except OSError as exc:
             self.note.setText(str(exc))
 

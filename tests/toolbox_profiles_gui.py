@@ -55,6 +55,17 @@ def create_with_wizard(win, path, profile, raw):
     wizard.deleteLater()
 
 
+def check_meter(win):
+    st = os.statvfs(win.mount)
+    block = st.f_frsize or st.f_bsize
+    meter = win.parts.itemAt(win.selected).widget()
+    assert meter.capacity == st.f_blocks*block
+    assert meter.available == st.f_bavail*block
+    assert meter.used + meter.available == meter.capacity
+    assert "allocated on Linux" in win.desc.text()
+    return meter.available
+
+
 def open_volume(win, writable):
     assert not win.rw.isChecked()
     win.rw.setChecked(writable)
@@ -108,6 +119,7 @@ with tempfile.TemporaryDirectory(prefix='amidisk-gui-qual-') as folder:
                 idx = win.idx
                 before = read_digest(path)
                 open_volume(win, False)
+                initial_available = check_meter(win)
                 try:
                     (win.mount/'must-not-write').write_bytes(b'wrong')
                 except OSError as exc:
@@ -117,6 +129,7 @@ with tempfile.TemporaryDirectory(prefix='amidisk-gui-qual-') as folder:
                 close_volume(win)
                 assert read_digest(path) == before
                 open_volume(win, True)
+                assert check_meter(win) == initial_available
                 with patch.object(QFileDialog, 'getExistingDirectory', return_value=str(source)):
                     win.addFolder.click()
                 until(lambda: not win.busy)
@@ -125,6 +138,19 @@ with tempfile.TemporaryDirectory(prefix='amidisk-gui-qual-') as folder:
                     win.addFiles.click()
                 until(lambda: not win.busy)
                 assert (win.mount/file.name).read_bytes() == file.read_bytes()
+                after_copy = check_meter(win)
+                assert after_copy < initial_available
+                # Changes made outside AmiDisk must update the meter without navigating.
+                external = win.mount/'external.bin'
+                external.write_bytes(b'x' * (1024*1024))
+                win.last_usage_refresh = 0
+                win.poll()
+                after_external = check_meter(win)
+                assert after_external < after_copy
+                external.unlink()
+                win.last_usage_refresh = 0
+                win.poll()
+                assert check_meter(win) > after_external
                 games = next(win.files.item(i) for i in range(win.files.count()) if win.files.item(i).text() == 'Games')
                 assert not games.icon().isNull()
                 win.enter(games)
@@ -138,6 +164,7 @@ with tempfile.TemporaryDirectory(prefix='amidisk-gui-qual-') as folder:
                 assert 'passed' in win.note.text()
                 after = read_digest(path)
                 open_volume(win, False)
+                check_meter(win)
                 assert (win.mount/'Games'/'Sub'/'Readme.txt').read_bytes() == data
                 assert (win.mount/file.name).read_bytes() == file.read_bytes()
                 close_volume(win)
@@ -147,7 +174,7 @@ with tempfile.TemporaryDirectory(prefix='amidisk-gui-qual-') as folder:
                 assert journal.exists() and journal.stat().st_size == 0
                 assert not win.backup.exists()
                 assert not warnings, warnings
-                print(f'PASS {name}: wizard, open, read-only protection, copy files/folders, navigation, verify, remount, data and journal', flush=True)
+                print(f'PASS {name}: wizard, open, read-only protection, copy files/folders, navigation, verify, remount, data, usage meters and journal', flush=True)
             # A stale recent entry must disappear without touching other images.
             path.unlink()
             win.recentMenu.aboutToShow.emit()
