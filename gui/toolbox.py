@@ -1,4 +1,5 @@
 """AmiDisk Toolbox. UI never writes image sectors directly."""
+import configparser
 import os
 from pathlib import Path
 import shutil
@@ -7,43 +8,102 @@ import sys
 import tempfile
 
 try:
-    from PySide6.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread
+    from PySide6.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread, QFileInfo, QMimeDatabase
     from PySide6.QtGui import QIcon, QDesktopServices
     from PySide6.QtWidgets import *
 except ImportError:
-    from PyQt5.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread
+    from PyQt5.QtCore import Qt, QTimer, QSize, QUrl, QSettings, QThread, QFileInfo, QMimeDatabase
     from PyQt5.QtGui import QIcon, QDesktopServices
     from PyQt5.QtWidgets import *
 import hdf
 
-SILVER = 'qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #fff,stop:1 #dce0e9)'
+# Compact, neutral controls like WHDGet. Keep the desktop font and palette.
 STYLE = """
-QWidget { color:#1c2130; font:15px "DejaVu Sans" }
-QDialog, QWidget#body {background:#fcfbfa}
-QWidget#side {background:#e8ebf2;border-right:1px solid #bcc2cf}
-QWidget#bar {background:SILVER;border-bottom:1px solid #969fb2}
-QLabel#title {font-size:25px;font-weight:bold}
-QLabel#bold {font-size:18px;font-weight:bold}
-QLabel#muted {font-size:13px;color:#535e70}
-QLabel#step {background:#b9d5ff;border-radius:6px;padding:13px;font-weight:bold}
-QPushButton,QComboBox,QSpinBox,QLineEdit {border:1px solid #9099a8;border-radius:5px;background:SILVER;padding:6px 10px}
-QSpinBox,QLineEdit {background:white}
-QPushButton:hover,QPushButton:checked {background:#d4e7ff;border-color:#2457f9}
-QPushButton#tool {background:transparent;border:none;padding:10px;font-weight:bold}
-QPushButton#tool:hover {background:#dae8ff}
-QPushButton#blue {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #235af9,stop:1 #0531c5);color:white;font-weight:bold;border:1px solid #0229bc;padding:9px 18px}
-QPushButton:disabled,QPushButton#blue:disabled {color:#747b86;background:#e3e6ec;border-color:#c0c5d0}
-QListWidget {background:white;border:1px solid #c0c6d1;border-radius:7px;outline:0}
-QListWidget#recent {background:transparent;border:0}
-QListWidget::item {padding:6px;border-radius:5px}
-QListWidget::item:selected {background:#bbd6ff;color:#111720}
-QSplitter::handle {background:#9aa8c3;border:1px solid #677891}
-QLabel#drop {border:2px dashed #9ca6b6;border-radius:8px;padding:12px}
-""".replace('SILVER', SILVER)
+QWidget#bar, QWidget#side {background:palette(window);border-bottom:1px solid palette(midlight)}
+QLabel#title {font-size:20px;font-weight:600}
+QLabel#bold {font-weight:600}
+QLabel#muted {color:palette(window-text)}
+QLabel#step {background:palette(highlight);color:palette(highlighted-text);border-radius:5px;padding:8px}
+QPushButton {border:1px solid palette(midlight);border-radius:5px;padding:5px 10px;background:palette(base)}
+QPushButton:hover {border-color:palette(highlight)}
+QPushButton:checked {background:palette(highlight);color:palette(highlighted-text)}
+QPushButton#blue {background:#307de7;color:white;border:1px solid #2469d1;font-weight:500}
+QPushButton:disabled, QPushButton#blue:disabled {background:palette(window);color:palette(mid);border:1px solid palette(midlight)}
+QPushButton#partition:disabled {background:palette(base);color:palette(window-text)}
+QPushButton#partition:checked:disabled {background:palette(highlight);color:palette(highlighted-text)}
+QListWidget {border:1px solid palette(midlight);border-radius:5px;outline:0}
+QListWidget::item {padding:3px;border-radius:3px}
+QListWidget::item:selected {background:palette(highlight);color:palette(highlighted-text)}
+QLabel#drop {padding:6px;color:palette(text)}
+QSplitter::handle {background:palette(midlight)}
+QLabel#empty {background:palette(base);border:1px solid palette(midlight);border-radius:5px}
+"""
 
 
 def icon(name):
     return QIcon(str(hdf.HERE / (name+'.svg')))
+
+
+def configure_icon_theme():
+    """Use the desktop's icon theme, including GTK desktops without Qt integration."""
+    paths = list(QIcon.themeSearchPaths())
+    home = Path.home()
+    candidates = [home/'.icons', Path(os.environ.get('XDG_DATA_HOME', home/'.local/share'))/'icons']
+    candidates += [Path(p)/'icons' for p in os.environ.get(
+        'XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':') if p]
+    for path in candidates:
+        if path.is_dir() and str(path) not in paths:
+            paths.append(str(path))
+    QIcon.setThemeSearchPaths(paths)
+    desktop = os.environ.get('XDG_CURRENT_DESKTOP', '').lower()
+    gtk_desktop = any(x in desktop for x in ('pantheon', 'elementary', 'gnome', 'xfce', 'cinnamon', 'mate', 'unity'))
+    configured = QIcon.themeName()
+    if not configured or gtk_desktop:
+        theme = ''
+        # GSettings is authoritative on elementary OS/GNOME. No added dependency.
+        if gtk_desktop and any(x in desktop for x in ('pantheon', 'elementary', 'gnome', 'unity', 'cinnamon')):
+            try:
+                schema = 'org.cinnamon.desktop.interface' if 'cinnamon' in desktop else 'org.gnome.desktop.interface'
+                theme = subprocess.check_output(['gsettings', 'get', schema, 'icon-theme'],
+                    text=True, stderr=subprocess.DEVNULL, timeout=1).strip().strip("'")
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if not theme:
+            for version in ('gtk-3.0', 'gtk-4.0'):
+                try:
+                    conf = configparser.ConfigParser(interpolation=None)
+                    conf.read(Path(os.environ.get('XDG_CONFIG_HOME', home/'.config'))/version/'settings.ini')
+                    theme = conf.get('Settings', 'gtk-icon-theme-name', fallback='').strip()
+                    if theme:
+                        break
+                except (OSError, configparser.Error):
+                    pass
+        if theme and any((Path(p)/theme/'index.theme').is_file() for p in paths):
+            QIcon.setThemeName(theme)
+        elif not configured:
+            for fallback in ('Adwaita', 'breeze', 'hicolor'):
+                if any((Path(p)/fallback/'index.theme').is_file() for p in paths):
+                    QIcon.setThemeName(fallback)
+                    break
+
+
+def themed_icon(name, fallback):
+    return QIcon.fromTheme(name, fallback)
+
+
+def browser_icon(path):
+    """Look up MIME icons in the same freedesktop theme as the file manager."""
+    info = QFileInfo(str(path))
+    if info.isDir():
+        themed = QIcon.fromTheme('folder')
+        return themed if not themed.isNull() else QFileIconProvider().icon(info)
+    mime = QMimeDatabase().mimeTypeForFile(str(path), QMimeDatabase.MatchExtension)
+    for name in (mime.iconName(), mime.genericIconName()):
+        if name:
+            themed = QIcon.fromTheme(name)
+            if not themed.isNull():
+                return themed
+    return QFileIconProvider().icon(info)
 
 
 def label(text, kind=''):
@@ -67,7 +127,7 @@ def panel(parent, kind='', horizontal=False, margin=12, stretch=0):
     w.setObjectName(kind)
     layout = (QHBoxLayout if horizontal else QVBoxLayout)(w)
     layout.setContentsMargins(*([margin]*4))
-    layout.setSpacing(10)
+    layout.setSpacing(6)
     parent.addWidget(w, stretch)
     return layout
 
@@ -77,15 +137,15 @@ def space(n):
 
 
 def tile(title, i, active=False):
-    color = ['#cbe3ff', '#c9f9db', '#ffe8bc', '#e3d6ff'][i % 4]
     b = QPushButton(title)
     b.setAutoDefault(False)
-    b.setMinimumHeight(62)
+    b.setObjectName("partition")
+    b.setMinimumHeight(44)
     b.setMinimumWidth(55)
     b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
     b.setToolTip(title)
-    edge = '3px solid #103cfe' if active else '1px solid #7292aa'
-    b.setStyleSheet('background:'+color+';color:#122035;font-weight:bold;border:'+edge+';padding:0')
+    b.setCheckable(True)
+    b.setChecked(active)
     return b
 
 
@@ -129,21 +189,18 @@ class Wizard(QDialog):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle('AmiDisk Toolbox   —   New HDF')
-        self.resize(960, 620)
+        self.setWindowTitle('Create disk image')
+        self.resize(900, 600)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         sidebar = panel(layout, 'side')
-        sidebar.parentWidget().setFixedWidth(215)
+        sidebar.parentWidget().setFixedWidth(155)
         self.steps = []
-        for i, title in enumerate(['Destination', 'Partitions', 'Review']):
-            w = label('  %d    %s' % (i+1, title))
+        for i, title in enumerate(['Save location', 'Disk setup', 'Review']):
+            w = label(title)
             sidebar.addWidget(w)
             self.steps.append(w)
         sidebar.addStretch()
-        computer = label('')
-        computer.setPixmap(icon('computer').pixmap(192, 135))
-        sidebar.addWidget(computer)
         main = panel(layout, margin=18, stretch=1)
         self.heading = label('', 'title')
         self.summary = label('', 'muted')
@@ -157,7 +214,7 @@ class Wizard(QDialog):
             self.stack.addWidget(w)
             pages.append(QVBoxLayout(w))
         dest, edit, review = pages
-        dest.addWidget(label('Save new hard disk image', 'bold'))
+        dest.addWidget(label('Save disk image', 'bold'))
         self.path = QLineEdit(str(Path.home()/'Amiga1200.hdf'))
         row = panel(dest, horizontal=True, margin=0)
         row.addWidget(self.path)
@@ -172,20 +229,20 @@ class Wizard(QDialog):
         for gib in (4, 16, 32, 48, 64):
             sizes.addWidget(button(f'{gib} GiB', lambda gib=gib:self.size.setValue(gib*1024)))
         self.layoutType = QComboBox()
-        self.layoutType.addItems(['RDB   •   Partitioned hard disk', 'Raw   •   Single emulator volume'])
-        dest.addWidget(label('Image layout'))
+        self.layoutType.addItems(['Partitioned disk (RDB)', 'Single volume (raw)'])
+        dest.addWidget(label('Disk type'))
         dest.addWidget(self.layoutType)
-        dest.addWidget(label('RDB reserves 1 MiB for disk metadata. Existing files are never replaced.', 'muted'))
-        self.games = QCheckBox('WHDLoad data disk   •   One non-bootable partition')
+        dest.addWidget(label('A partitioned disk works like an Amiga hard drive. A single volume is for emulators.', 'muted'))
+        self.games = QCheckBox('Make a disk for WHDLoad games')
         self.games.toggled.connect(self.game_preset)
         dest.addWidget(self.games)
         devices = panel(dest, horizontal=True, margin=0)
-        devices.addWidget(label('First device'))
+        devices.addWidget(label('First drive number'))
         self.device = QSpinBox()
         self.device.setRange(0, 92)
         self.device.setPrefix('DH')
         devices.addWidget(self.device)
-        devices.addWidget(label('Use a free number alongside your system disk.', 'muted'))
+        devices.addWidget(label('Choose a number not already used by your Amiga.', 'muted'))
         self.layoutType.currentIndexChanged.connect(lambda i:self.device.setEnabled(i==0))
         dest.addStretch()
         row = panel(edit, horizontal=True, margin=0)
@@ -195,12 +252,17 @@ class Wizard(QDialog):
             b.setCheckable(True)
             row.addWidget(b)
         self.hint = label('', 'muted')
+        self.hint.setWordWrap(True)
         edit.addWidget(self.hint)
         formats = panel(edit, horizontal=True, margin=0)
-        formats.addWidget(label('Filesystem profile'))
+        formats.addWidget(label('File system'))
         self.filesystem = QComboBox()
+        profile_titles = {hdf.CLASSIC: "Standard (PFS1)",
+                          hdf.LARGE_FILE: "Files over 4 GiB (PFS2, experimental)",
+                          hdf.INDEXED: "Indexed folders (PFS3, experimental)",
+                          hdf.INDEXED_LARGE_FILE: "Indexed folders + large files (PFS3, experimental)"}
         for key, title in hdf.PROFILES.items():
-            self.filesystem.addItem(title, key)
+            self.filesystem.addItem(profile_titles.get(key, title), key)
         self.filesystem.currentIndexChanged.connect(self.filesystem_changed)
         formats.addWidget(self.filesystem, 1)
         self.area = QVBoxLayout()
@@ -208,7 +270,7 @@ class Wizard(QDialog):
         self.add = button('＋   Add partition', self.append)
         edit.addWidget(self.add, 0, Qt.AlignLeft)
         row = panel(edit, horizontal=True, margin=0)
-        row.addWidget(label('Filesystem handler'))
+        row.addWidget(label('File system driver'))
         self.handler = QLineEdit()
         self.handler.setPlaceholderText('Bundled pfs3aio')
         row.addWidget(self.handler, 1)
@@ -219,7 +281,7 @@ class Wizard(QDialog):
         options.setContentsMargins(0, 0, 0, 0)
         self.geometry = label('', 'muted')
         options.addWidget(self.geometry)
-        self.external = QCheckBox('Expert: use an external handler configured in the emulator')
+        self.external = QCheckBox('Use a driver already configured in the emulator')
         self.external.toggled.connect(self.filesystem_changed)
         options.addWidget(self.external)
         self.more = button('▸   Advanced settings', lambda: self.advanced.setVisible(self.advanced.isHidden()), 'tool')
@@ -279,10 +341,10 @@ class Wizard(QDialog):
             return
         selected = self.filesystem.currentData()
         large_files = hdf.is_large_file(selected)
-        self.hint.setText('Amiga 1200   •   Internal IDE   •   Up to 4 GiB'
+        self.hint.setText('Conservative Amiga 1200 internal IDE preset (up to 4 GiB per image)'
                           if self.hardware else 'Raw partition   •   Emulator supplies the filesystem' if self.raw
-                          else 'Emulation   •   64-bit file packets and a compatible handler required' if large_files
-                          else 'Emulation   •   Files up to 4 GiB minus one byte')
+                          else 'For emulators with a compatible driver. Individual files may exceed 4 GiB.' if large_files
+                          else 'For emulators. Individual files must be smaller than 4 GiB.')
         embed = not self.raw and not self.external.isChecked()
         self.handler.setEnabled(embed)
         self.pick.setEnabled(embed)
@@ -296,14 +358,16 @@ class Wizard(QDialog):
 
     def page(self, i):
         self.stack.setCurrentIndex(i)
-        self.heading.setText(['Create a new HDF', 'Partition your HDF', 'Review your HDF'][i])
-        self.summary.setText('AmiDisk Toolbox   /   PFS3' if not i else
+        self.heading.setText(['Create a disk image', 'Set up the disk', 'Review your disk'][i])
+        self.summary.setText('Choose where to save the image and how large it should be.' if not i else
                              f'{self.output.name}    •    {space(self.size.value())}    •    {"Raw" if self.raw else "RDB"}')
-        self.next.setText(['Partitions  →', 'Review HDF  →', 'Create HDF'][i])
+        self.next.setText(['Next', 'Review', 'Create image'][i])
         self.back.setText('Back' if i else 'Cancel')
         for j, w in enumerate(self.steps):
             w.setObjectName('step' if i==j else '')
-            w.setStyleSheet('padding:12px;color:#087743' if j<i else 'padding:12px')
+            w.setStyleSheet('padding:8px;color:#087743' if j<i else 'padding:8px')
+            w.style().unpolish(w)
+            w.style().polish(w)
 
     def previous(self):
         i = self.stack.currentIndex()
@@ -348,7 +412,7 @@ class Wizard(QDialog):
             self.source = None if self.external_source else self.handler.text().strip() or None
             self.fs_profile = self.filesystem.currentData()
             if (hdf.is_large_file(self.fs_profile) or hdf.is_indexed(self.fs_profile)) and (self.raw or self.hardware):
-                QMessageBox.warning(self, 'Filesystem profile', 'Large-file and indexed profiles require RDB images for emulation.')
+                QMessageBox.warning(self, 'File system', 'Large-file and indexed profiles require RDB images for emulation.')
                 return
             chosen = 'External emulator handler'
             if not self.raw:
@@ -357,7 +421,7 @@ class Wizard(QDialog):
                         self.fs_profile, self.source, self.external_source,
                         required=self.hardware or hdf.is_large_file(self.fs_profile) or hdf.is_indexed(self.fs_profile) or any(row[2] for row in self.rows))
                 except (OSError, ValueError) as exc:
-                    QMessageBox.warning(self, 'Filesystem handler', str(exc))
+                    QMessageBox.warning(self, 'File system driver', str(exc))
                     return
                 if path:
                     chosen = f'{path if self.source else "Bundled " + path.name} {version >> 16}.{version & 65535}'
@@ -507,7 +571,8 @@ class Toolbox(QWidget):
         super().__init__()
         self.setObjectName('body')
         self.setWindowTitle('AmiDisk Toolbox')
-        self.resize(1000, 665)
+        self.resize(940, 660)
+        configure_icon_theme()
         self.settings = QSettings('AmiOS', 'AmiDisk')
         self.backup = Path(self.settings.value('backup', str(Path.home()/'AmiDisk Backups')))
         self.recent = self.settings.value('recent', [], type=list)
@@ -515,47 +580,36 @@ class Toolbox(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        top = panel(layout, 'bar', True, 6)
-        brand = label('')
-        brand.setPixmap(icon('disk').pixmap(45, 34))
-        top.addWidget(brand)
-        rainbow = label('////', 'bold')
-        rainbow.setTextFormat(Qt.RichText)
-        rainbow.setText(''.join('<font color="'+c+'">/</font>' for c in ['#15a4ef','#26b36c','#ffb800','#fa4020']))
-        top.addWidget(rainbow)
-        top.addWidget(label('AmiDisk Toolbox', 'bold'))
-        top.addStretch()
-        top.addWidget(label('0.17.0 dev   •   Experimental', 'muted'))
-        bar = panel(layout, horizontal=True, margin=3)
+        bar = panel(layout, 'bar', True, 6)
         self.locked = []
-        for title, fn in [('▣   Open HDF', self.choose), ('＋   New HDF', self.new),
-                          ('✓   Verify', self.verify), ('◎   Backups', self.backups)]:
-            b = button(title, fn, 'tool')
-            bar.addWidget(b)
-            if fn != self.backups:
-                self.locked.append(b)
-            bar.addWidget(label('│', 'muted'))
-        self.check = self.locked[-1]
+        self.openButton = button('Open image…', self.choose)
+        bar.addWidget(self.openButton)
+        self.recentButton = QPushButton('Recent images')
+        self.recentMenu = QMenu(self.recentButton)
+        self.recentMenu.setToolTipsVisible(True)
+        self.recentMenu.aboutToShow.connect(self.history)
+        self.recentButton.setMenu(self.recentMenu)
+        bar.addWidget(self.recentButton)
+        self.newButton = button('Create image…', self.new, 'blue')
+        bar.addWidget(self.newButton)
+        self.check = button('Check disk', self.verify)
+        self.check.setToolTip('Check the selected volume for file system errors')
         self.check.setEnabled(False)
+        bar.addWidget(self.check)
         bar.addStretch()
-        prefs = button('⚙  Settings', self.prefs, 'tool')
-        self.locked.append(prefs)
+        prefs = QPushButton('Settings')
+        menu = QMenu(prefs)
+        menu.addAction('Backup folder', self.backups)
+        menu.addAction('Change backup folder…', self.prefs)
+        prefs.setMenu(menu)
         bar.addWidget(prefs)
-        body = panel(layout, horizontal=True, margin=0, stretch=1)
-        side = panel(body, 'side')
-        side.parentWidget().setFixedWidth(228)
-        side.addWidget(label('Disk images', 'bold'))
-        self.list = QListWidget()
-        self.list.setObjectName('recent')
-        self.list.setIconSize(QSize(43, 36))
-        self.list.itemClicked.connect(lambda item:self.load(Path(item.toolTip())))
-        self.locked.append(self.list)
-        side.addWidget(self.list)
-        side.addWidget(label('Powered by libPFS3', 'muted'))
+        self.locked.extend([self.openButton, self.recentButton, self.newButton, self.check, prefs])
         self.history()
-        main = panel(body, margin=16, stretch=1)
-        self.name = label('Open or create an HDF', 'title')
-        self.desc = label('Choose a disk image above or drop one here.', 'muted')
+
+        main = panel(layout, margin=9, stretch=1)
+        self.name = label('No disk image open', 'title')
+        self.desc = label('Amiga hard disk images (.hdf)', 'muted')
+        self.desc.setWordWrap(True)
         main.addWidget(self.name)
         main.addWidget(self.desc)
         self.parts = panel(main, horizontal=True, margin=0)
@@ -566,46 +620,122 @@ class Toolbox(QWidget):
         self.status = label('')
         row.addWidget(self.status)
         row.addStretch()
-        self.rw = QCheckBox('Read && write')
+        self.rw = QCheckBox('Allow changes')
+        self.rw.setToolTip('Enable copying files into the disk. Keep off to browse safely.')
         row.addWidget(self.rw)
-        self.mountButton = button('Mount', self.toggle)
+        self.mountButton = button('Browse files', self.toggle, 'blue')
+        self.mountButton.setToolTip('Mount the selected volume to browse its files')
         row.addWidget(self.mountButton)
         self.mountButton.setEnabled(False)
         self.rw.setEnabled(False)
         self.locked.append(self.rw)
         self.free = label('', 'muted')
         main.addWidget(self.free)
+        self.diskControls = row.parentWidget()
+        self.diskControls.hide()
+        self.free.hide()
+
+        nav = panel(main, horizontal=True, margin=0)
+        self.navigation = nav.parentWidget()
+        self.navigation.hide()
+        self.up = button('Up', self.go_up)
+        self.up.setIcon(themed_icon('go-up', self.style().standardIcon(QStyle.SP_ArrowUp)))
+        nav.addWidget(self.up)
+        self.location = QLineEdit()
+        self.location.setReadOnly(True)
+        self.location.setPlaceholderText('Folder location')
+        nav.addWidget(self.location, 1)
+        self.addFiles = button('Add files…', self.pick_files)
+        self.addFolder = button('Add folder…', self.pick_folder)
+        nav.addWidget(self.addFiles)
+        nav.addWidget(self.addFolder)
+
         self.files = QListWidget()
         self.files.setViewMode(QListView.IconMode)
         self.files.setMovement(QListView.Static)
         self.files.setResizeMode(QListView.Adjust)
-        self.files.setGridSize(QSize(143, 125))
-        self.files.setIconSize(QSize(96, 79))
+        self.files.setGridSize(QSize(120, 91))
+        self.files.setIconSize(QSize(48, 48))
         self.files.setWordWrap(True)
         self.files.setAcceptDrops(False)
         self.files.itemDoubleClicked.connect(self.enter)
-        main.addWidget(self.files, 1)
-        self.drop = label('Drop an HDF here', 'drop')
+        self.empty = label('Open or create a disk image to get started.', 'empty')
+        self.empty.setWordWrap(True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.browser = QStackedWidget()
+        self.browser.addWidget(self.empty)
+        self.browser.addWidget(self.files)
+        main.addWidget(self.browser, 1)
+        self.drop = label('You can also drop an HDF here.', 'drop')
         self.drop.setAlignment(Qt.AlignCenter)
         main.addWidget(self.drop)
         row = panel(main, horizontal=True, margin=0)
         self.note = label('Read-only by default', 'muted')
-        row.addWidget(self.note)
-        row.addStretch()
-        self.explore = button('▣   Open in file manager', self.explorer, 'blue')
+        row.addWidget(self.note, 1)
+        self.explore = button('Open in file manager', self.explorer)
         row.addWidget(self.explore)
-        self.explore.setEnabled(False)
+        self.reset_browser('Open or create a disk image to get started.')
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
 
     def history(self):
-        self.list.clear()
+        # Never offer removed, moved or unsupported symlink images. Preserve MRU order.
+        recent = []
         for name in self.recent:
-            item = QListWidgetItem(icon('disk'), Path(name).name)
-            item.setToolTip(name)
-            self.list.addItem(item)
-        if self.image:
-            self.list.setCurrentRow(0)
+            try:
+                p = Path(name).expanduser().absolute()
+                if p.is_file() and not p.is_symlink() and str(p) not in recent:
+                    recent.append(str(p))
+            except (OSError, TypeError, ValueError):
+                continue
+        self.recent = recent[:15]
+        self.settings.setValue('recent', self.recent)
+        self.recentMenu.clear()
+        if not self.recent:
+            self.recentMenu.addAction('No recent images').setEnabled(False)
+        for name in self.recent:
+            p = Path(name)
+            action = self.recentMenu.addAction(themed_icon('drive-harddisk', icon('disk')),
+                                               p.name + ' — ' + str(p.parent))
+            action.setToolTip(name)
+            action.triggered.connect(lambda checked=False, p=p: self.load(p))
+        if self.recent:
+            self.recentMenu.addSeparator()
+            self.recentMenu.addAction('Clear recent images', self.clear_history)
+
+    def clear_history(self):
+        self.recent = []
+        self.history()
+
+    def reset_browser(self, message):
+        self.files.clear()
+        self.empty.setText(message)
+        self.browser.setCurrentWidget(self.empty)
+        self.location.clear()
+        self.navigation.hide()
+        for w in (self.up, self.addFiles, self.addFolder, self.explore):
+            w.setEnabled(False)
+
+    def go_up(self):
+        if self.mounted and self.mountButton.isEnabled() and self.folder.parts:
+            self.folder = self.folder.parent
+            self.refresh()
+
+    def pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, 'Choose files to add')
+        self.copy_in([Path(p) for p in paths])
+
+    def pick_folder(self):
+        path = QFileDialog.getExistingDirectory(self, 'Choose a folder to add')
+        if path:
+            self.copy_in([Path(path)])
+
+    def copy_in(self, paths):
+        if (not paths or self.busy or not self.mounted or not self.rw.isChecked()
+                or not self.mountButton.isEnabled() or not os.path.ismount(self.mount)):
+            return
+        task(self, 'Copying files to disk…', lambda:import_items(self.mount, self.folder, paths),
+             lambda:self.refresh() if self.mounted else None)
 
     def choose(self):
         name = QFileDialog.getOpenFileName(self, 'Open disk image', '', 'Images (*.hdf *.HDF *.img *.bak);;All (*)')[0]
@@ -648,9 +778,12 @@ class Toolbox(QWidget):
         self.settings.setValue('recent', self.recent)
         self.history()
         self.name.setText(path.name)
-        self.desc.setText(space(total/hdf.MIB)+'    •    '+('Raw volume' if parts[0][0]=='raw'
-                          else 'RDB partitioned image    •    PFS volumes shown'))
+        self.name.setToolTip(str(path))
+        self.desc.setText(space(total/hdf.MIB)+'    •    '+('Single volume' if parts[0][0]=='raw'
+                          else 'Partitioned disk (PFS volumes)'))
         self.volumes = parts
+        self.diskControls.show()
+        self.free.show()
         self.check.setEnabled(True)
         self.mountButton.setEnabled(True)
         self.select(min(selected, len(parts)-1))
@@ -658,7 +791,9 @@ class Toolbox(QWidget):
     def select(self, i):
         self.selected = i
         while self.parts.count():
-            self.parts.takeAt(0).widget().deleteLater()
+            old = self.parts.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
         for k, (idx, dev, name, size, _, _) in enumerate(self.volumes):
             b = tile(('' if idx=='raw' else dev+'   ')+name+'\n'+space(size/hdf.MIB), k, k==i)
             b.clicked.connect(lambda checked=False, k=k:self.select(k))
@@ -666,11 +801,13 @@ class Toolbox(QWidget):
         self.idx, dev, name, size, free, self.flavor = self.volumes[i]
         self.volume.setText(name+':')
         self.free.setText(self.flavor+'   •   '+space(free/hdf.MIB)+' available at open')
-        self.status.setText('○  Unmounted')
-        self.status.setStyleSheet('color:#505869')
+        self.status.setText('Not open')
+        self.status.setStyleSheet('')
         self.rw.setChecked(False)
         self.rw.setEnabled(self.image.suffix.lower()!='.bak')
-        self.drop.setText('Mount to browse   •   Enable writes to import files')
+        self.reset_browser('Select a volume, then click Browse files.')
+        self.drop.setText('To add files, tick Allow changes before browsing.' if self.rw.isEnabled()
+                          else 'Backup images can only be opened read-only.')
         self.note.setText('Read-only by default')
 
     def verify(self):
@@ -696,7 +833,10 @@ class Toolbox(QWidget):
             try:
                 hdf.run('fusermount3', '-u', self.mount)
                 self.mountButton.setEnabled(False)
-                self.explore.setEnabled(False)
+                self.status.setText('Closing…')
+                self.files.setEnabled(False)
+                for w in (self.explore, self.up, self.addFiles, self.addFolder):
+                    w.setEnabled(False)
             except Exception as exc:
                 QMessageBox.warning(self, 'Close files before unmounting', str(exc))
             return
@@ -737,7 +877,8 @@ class Toolbox(QWidget):
             self.mounted = False
             self.files.clear()
             self.explore.setEnabled(False)
-            self.mountButton.setText('Mount')
+            self.mountButton.setText('Browse files')
+            self.mountButton.setToolTip('Mount the selected volume to browse its files')
             for w in self.locked+[self.mountButton]:
                 w.setEnabled(True)
             try:
@@ -753,28 +894,37 @@ class Toolbox(QWidget):
         elif not self.mounted and os.path.ismount(self.mount):
             self.mounted = True
             self.mountButton.setEnabled(True)
-            self.mountButton.setText('⏏   Unmount')
-            self.status.setText('●  Mounted')
+            self.mountButton.setText('Close disk')
+            self.mountButton.setToolTip('Unmount the volume safely before using it in an emulator')
+            self.status.setText('Open')
             self.status.setStyleSheet('color:#087e42')
-            self.note.setText('✓  Writable mount; no full-image backup' if self.rw.isChecked() else 'Read-only')
+            self.note.setText('Changes allowed — no automatic backup' if self.rw.isChecked() else 'Read-only')
             self.explore.setEnabled(True)
-            self.drop.setText('⇧   Drop files and folders here' if self.rw.isChecked() else 'Read-only   •   Browse or copy files out')
+            self.drop.setText('Drop files or folders here to add them.' if self.rw.isChecked() else 'Browse files, or open in your file manager to copy them out.')
             self.refresh()
 
     def refresh(self):
         self.files.clear()
         try:
             if self.folder.parts:
-                self.files.addItem(QListWidgetItem(icon('drawer'), '..'))
-            for p in sorted((self.mount/self.folder).iterdir(), key=lambda x:x.name.lower()):
-                pic = icon('drawer') if p.is_dir() else self.style().standardIcon(QStyle.SP_FileIcon)
-                self.files.addItem(QListWidgetItem(pic, p.name))
-            self.free.setText(self.flavor+'   •   '+space(shutil.disk_usage(self.mount).free/hdf.MIB)
-                              +' free    •    /'+'/'.join(self.folder.parts))
+                self.files.addItem(QListWidgetItem(themed_icon('go-up', browser_icon(self.mount)), '..'))
+            for p in sorted((self.mount/self.folder).iterdir(), key=lambda x:(not x.is_dir(), x.name.casefold())):
+                self.files.addItem(QListWidgetItem(browser_icon(p), p.name))
+            self.files.setEnabled(True)
+            self.navigation.show()
+            self.location.setText('/'+'/'.join(self.folder.parts))
+            self.up.setEnabled(bool(self.folder.parts))
+            self.addFiles.setEnabled(self.mounted and self.rw.isChecked())
+            self.addFolder.setEnabled(self.mounted and self.rw.isChecked())
+            self.empty.setText('This folder is empty.')
+            self.browser.setCurrentWidget(self.files if self.files.count() else self.empty)
+            self.free.setText(self.flavor+'   •   '+space(shutil.disk_usage(self.mount).free/hdf.MIB)+' free')
         except OSError as exc:
             self.note.setText(str(exc))
 
     def enter(self, item):
+        if not self.mounted or not self.mountButton.isEnabled():
+            return
         p = self.folder/item.text()
         if item.text()=='..':
             self.folder = self.folder.parent
@@ -791,7 +941,7 @@ class Toolbox(QWidget):
 
     def dragEnterEvent(self, event):
         if not self.busy and event.mimeData().hasUrls() and (
-                not self.process or (self.mounted and self.rw.isChecked())):
+                not self.process or (self.mounted and self.rw.isChecked() and self.mountButton.isEnabled())):
             event.setDropAction(Qt.CopyAction)
             event.accept()
 
@@ -802,9 +952,8 @@ class Toolbox(QWidget):
         paths = [Path(u.toLocalFile()) for u in urls]
         if not self.process and len(paths)==1:
             self.load(paths[0])
-        elif self.mounted and self.rw.isChecked():
-            task(self, 'Copying to volume…', lambda:import_items(self.mount, self.folder, paths),
-                 lambda:self.refresh() if self.mounted else None)
+        elif self.mounted and self.rw.isChecked() and self.mountButton.isEnabled():
+            self.copy_in(paths)
         else:
             return
         event.setDropAction(Qt.CopyAction)
@@ -821,7 +970,6 @@ if __name__ == '__main__':
         scratch = tempfile.TemporaryDirectory()
         os.environ['XDG_CONFIG_HOME'] = scratch.name
     app = QApplication(sys.argv)
-    app.setStyle('Fusion')
     app.setStyleSheet(STYLE)
     app.setWindowIcon(icon('disk'))
     window = Toolbox()
@@ -859,3 +1007,4 @@ if __name__ == '__main__':
         if len(sys.argv)>1:
             window.load(Path(sys.argv[1]))
         sys.exit(app.exec())
+

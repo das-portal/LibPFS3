@@ -1,3 +1,11 @@
+fusepfs3 (0.19.0~dev2-1) noble; urgency=medium
+
+  * Align AmiDisk Toolbox with the compact WHDGet style and desktop icon theme.
+  * Filter recent disk images and simplify the browser and creation workflow.
+  * Qualify real GUI mounts, file copies and journals across filesystem profiles.
+
+ -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Thu, 31 Dec 2026 16:15:00 +0000
+
 fusepfs3 (0.19.0~dev1-1) trixie; urgency=high
 
   * Support indexed PFS3 with native-compatible, journalled directory repacking.
@@ -50,3 +58,4 @@ fusepfs3 (0.14.0-1) trixie; urgency=medium
   * Include the libPFS3 qualification suite and recorded test results.
 
  -- libPFS3 contributors <libpfs3@users.noreply.github.com>  Tue, 04 Aug 2026 15:00:00 +0100
+

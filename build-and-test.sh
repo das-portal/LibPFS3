@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 ROOT=$PWD
-OUT=$(mktemp -d "$ROOT/diagnostics-0.19.0-dev1-XXXXXX")
+OUT=$(mktemp -d "$ROOT/diagnostics-0.19.0-dev2-XXXXXX")
 exec > >(tee "$OUT/session.log") 2>&1
 finish() {
     status=$?
@@ -59,3 +59,4 @@ items={str(f.relative_to(r)):hashlib.sha256(f.read_bytes()).hexdigest() for base
 PY
 printf '\nBuild and automated tests finished. Mount-test exit code: %s\n' "$mounted"
 printf 'Nothing was installed. The locally-built package is in %s/dist.\n' "$ROOT"
+

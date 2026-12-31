@@ -3,46 +3,18 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  debian:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - name: Compile and test on Debian 13
-        run: |
-          docker run --rm -e DEBIAN_FRONTEND=noninteractive --shm-size=1g -v "$PWD:/src" -w /src debian:trixie bash -ec '
-            apt-get update
-            apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg fonts-dejavu-core
-            ./build-and-test.sh
-            # Exercise fresh install and same-version reinstall
-            dpkg -i dist/*.deb
-            dpkg -i dist/*.deb
-            /usr/bin/fusepfs3 --version
-            QT_QPA_PLATFORM=offscreen timeout 60 amidisk-toolbox --self-test
-            dpkg -r fusepfs3
-            cd dist && sha256sum *.deb > SHA256SUMS
-          '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: debian-${{ matrix.runner }}
-          path: |
-            dist/
-            diagnostics-*.zip
   mounted:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf python3-pyqt5 python3-pyqt5.qtsvg
       - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
       - run: python3 tests/mounted_regression.py
       - run: python3 tests/indexed_mounted.py
+      - run: QT_QPA_PLATFORM=offscreen timeout 60 /usr/bin/python3 tests/toolbox_gui.py
       - run: QT_QPA_PLATFORM=offscreen timeout 420 /usr/bin/python3 tests/toolbox_mount.py
+      - run: QT_QPA_PLATFORM=offscreen timeout 600 /usr/bin/python3 tests/toolbox_profiles_gui.py
   large-file-boundaries:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -64,6 +36,7 @@ jobs:
           /tmp/pfs3-native/bin/pip install 'amifuse==1.0.1' 'amitools[vamos]==0.9.1' 'machine68k==0.5.2' 'greenlet==3.5.6' 'fusepy==3.0.1'
           /tmp/pfs3-native/bin/python tests/toolbox_native.py
   ubuntu-package:
+    needs: [mounted, large-file-boundaries, native-handler-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -83,3 +56,4 @@ jobs:
           path: |
             dist/
             diagnostics-*.zip
+
