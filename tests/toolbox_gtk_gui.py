@@ -54,6 +54,32 @@ with tempfile.TemporaryDirectory() as folder:
     assert gui.Settings().data['recent']==win.recent
     assert not win.mountButton.get_sensitive() and not win.navigation.get_visible()
     assert win.browser.get_visible_child_name()=='empty'
+    # Exercise real GTK dialogs and cancellation, not only mocked chooser callbacks.
+    selected=[]
+    gui.choose_paths(win,'Open disk image',Gtk.FileChooserAction.OPEN,selected.extend,images=True)
+    events()
+    assert isinstance(win._chooser,Gtk.FileChooserNative)
+    win._chooser.emit('response',Gtk.ResponseType.CANCEL)
+    assert win._chooser is None and not selected
+    gui.choose_paths(win,'Save disk image',Gtk.FileChooserAction.SAVE,selected.extend,initial=root/'new.hdf',images=True)
+    events()
+    assert isinstance(win._chooser,Gtk.FileChooserNative)
+    win._chooser.emit('response',Gtk.ResponseType.CANCEL)
+    assert win._chooser is None and not selected
+    def respond(result):
+        dialogs=Gtk.Window.get_toplevels()
+        dialog=next(d for i in range(dialogs.get_n_items()) if isinstance((d:=dialogs.get_item(i)),Gtk.MessageDialog))
+        dialog.response(result)
+        events()
+    accepted=[]
+    gui.confirm(win,'Write confirmation','Use a disposable image?',lambda:accepted.append(True))
+    respond(Gtk.ResponseType.NO)
+    assert not accepted
+    gui.confirm(win,'Write confirmation','Use a disposable image?',lambda:accepted.append(True))
+    respond(Gtk.ResponseType.YES)
+    assert accepted==[True]
+    gui.warning(win,'Test warning','No image was changed')
+    respond(Gtk.ResponseType.CLOSE)
     empty=UsageTile('Empty',8192,8192,False,lambda:None)
     full=UsageTile('Full',8192,-10,False,lambda:None)
     assert empty.used_fraction==0 and full.used_fraction==1
@@ -175,4 +201,4 @@ with tempfile.TemporaryDirectory() as folder:
     wizard.close()
     win.close()
     events()
-    print('PASS GTK4 header bar, recent migration, native browser, drop, usage, write guards, wizard sizes and drag')
+    print('PASS GTK4 header bar, native dialogs, recent migration, native browser, drop, usage, write guards, wizard sizes and drag')

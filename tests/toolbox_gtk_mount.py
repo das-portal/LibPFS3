@@ -181,7 +181,9 @@ with tempfile.TemporaryDirectory(prefix='amidisk-gui-qual-') as folder:
             hdf.create(large,[('Work',32767,False),('WHDLoad',32768,False)])
             assert win.load(large,1)
             open_volume(win,True)
-            assert check_meter(win)>31*(1<<30)
+            check_meter(win)
+            assert win.tiles[win.selected].capacity>31*(1<<30)
+            assert win.tiles[win.selected].available>0
             with patch.object(gui,'choose_paths',side_effect=lambda owner,title,action,done,**kw:done([source])):
                 win.addFolder.emit('clicked')
             until(lambda:not win.busy)
