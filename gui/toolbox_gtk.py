@@ -659,7 +659,7 @@ class Toolbox(Gtk.ApplicationWindow):
             self.recent = []
         self.connect('close-request', self.close_requested)
         header = Gtk.HeaderBar()
-        header.set_title_widget(Gtk.WindowTitle(title='AmiDisk Toolbox'))
+        header.set_title_widget(lab('AmiDisk Toolbox','title'))
         self.set_titlebar(header)
         self.recentButton = Gtk.MenuButton(label='Recent images')
         self.recentMenu = Gtk.Popover()
