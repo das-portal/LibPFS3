@@ -124,7 +124,7 @@ sanitize:
 install-runtime: fusepfs3 pfs3tool pfs3rw extras/pfs3check-0.15.0/build/pfs3check
 	install -D -m 0755 gui/amidisk-toolbox $(DESTDIR)/usr/bin/amidisk-toolbox
 	install -D -m 0755 extras/pfs3check-0.15.0/build/pfs3check $(DESTDIR)/usr/lib/amidisk/pfs3check
-	install -m 0644 gui/*.py gui/*.svg $(DESTDIR)/usr/lib/amidisk/
+	install -m 0644 gui/hdf.py gui/toolbox_gtk.py gui/*.svg $(DESTDIR)/usr/lib/amidisk/
 	cd gui/handlers && sha256sum -c SHA256SUMS
 	install -d $(DESTDIR)/usr/lib/amidisk/handlers
 	install -m 0644 gui/handlers/* $(DESTDIR)/usr/lib/amidisk/handlers/
@@ -184,3 +184,4 @@ tests/largefile-boundaries: tests/largefile_boundaries.c tests/regression_callba
 
 tests/indexed-transaction: tests/indexed_transaction.c $(CORE_SOURCES) src/pfs3.h src/pfs3_internal.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) -DPFS3_TEST_HOOKS tests/indexed_transaction.c $(CORE_SOURCES) -Wl,--wrap=time -o $@
+

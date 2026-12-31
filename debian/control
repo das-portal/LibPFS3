@@ -8,7 +8,7 @@ Rules-Requires-Root: no
 
 Package: fusepfs3
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, fuse3, python3, python3-pyside6.qtwidgets, python3-pyside6.qtsvg, qt6-qpa-plugins, qt6-svg-plugins
+Depends: ${shlibs:Depends}, ${misc:Depends}, fuse3, python3, python3-gi, python3-gi-cairo, gir1.2-gtk-4.0
 Description: AmiDisk Toolbox and experimental PFS3 image driver
  FUSEpfs3 uses libPFS3 to mount raw PFS images and PFS1/PFS2 partitions in
  RDB-partitioned Amiga HDF images as ordinary Linux directories.
@@ -17,3 +17,4 @@ Description: AmiDisk Toolbox and experimental PFS3 image driver
  and a verified image backup unless the user identifies the image as a
  disposable test copy. The package also includes inspection, extraction,
  verification and guarded direct-write utilities.
+

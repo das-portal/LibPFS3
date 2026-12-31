@@ -17,10 +17,10 @@ DEPS=$(dpkg-shlibdeps -O -e./fusepfs3 -e./pfs3tool -e./pfs3rw | sed -n 's/^shlib
 ARCH=$(dpkg --print-architecture)
 . /etc/os-release
 case "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" in
-    noble) GUI_DEPS="python3-pyqt5, python3-pyqt5.qtsvg"; SUFFIX="+ubuntu24.04" ;;
-    *) GUI_DEPS="python3-pyside6.qtwidgets, python3-pyside6.qtsvg, qt6-qpa-plugins, qt6-svg-plugins"; SUFFIX="" ;;
+    noble) GUI_DEPS="python3-gi, python3-gi-cairo, gir1.2-gtk-4.0"; SUFFIX="+ubuntu24.04" ;;
+    *) GUI_DEPS="python3-gi, python3-gi-cairo, gir1.2-gtk-4.0"; SUFFIX="" ;;
 esac
-VERSION="0.19.0~dev3-1${SUFFIX}"
+VERSION="0.19.0~dev4-1${SUFFIX}"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: fusepfs3

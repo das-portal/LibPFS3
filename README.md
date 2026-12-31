@@ -6,9 +6,9 @@ LibPFS3 is a native C library and FUSE 3 driver for Amiga Professional File Syst
 
 This is a personal-use project shared as a starting point for the community. Forks, further development, independent testing and contributions are welcome. There is no promise of ongoing maintenance, support or a release schedule.
 
-> **Current beta: 0.19.0-dev1.** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
+> **GTK4 development preview: 0.19.0-dev4.** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
 
-[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/runs/52580273378) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
+[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/workflows/build.yml?query=branch%3Adev%2F0.19-amidisk-gtk4) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
 
 ## Installation
 
@@ -19,8 +19,6 @@ Download the matching artifact from the Actions run above (GitHub may require si
 | System | Architecture | Artifact |
 |---|---|---|
 | Ubuntu 24.04 / elementary OS 8 | x86-64 (amd64) | `ubuntu-24.04-amd64` |
-| Debian 13 / compatible 64-bit Raspberry Pi OS Trixie | x86-64 (amd64) | `debian-ubuntu-24.04` |
-| Debian 13 / compatible 64-bit Raspberry Pi OS Trixie | ARM64 | `debian-ubuntu-24.04-arm` |
 
 In the extracted directory containing the DEB and checksum manifest:
 
@@ -31,18 +29,15 @@ fusepfs3 --version
 amidisk-toolbox
 ```
 
-Only install the one matching package after its checksum passes. The package includes AmiDisk Toolbox, `fusepfs3`, `pfs3tool`, `pfs3rw`, the independent checker and native Amiga handlers. The Toolbox banner in this build still displays an older development version; use the actual binary version above to identify your build.
+Only install the one matching package after its checksum passes. The package includes AmiDisk Toolbox, `fusepfs3`, `pfs3tool`, `pfs3rw`, the independent checker and native Amiga handlers. This branch ships a native GTK4 interface; the previous Qt-based development branch remains available as a fallback. The only CI package for this branch is Ubuntu 24.04 AMD64.
 
 ### Build from source
 
 ```sh
-git clone --branch dev/0.19-indexed https://github.com/das-portal/LibPFS3.git
+git clone --branch dev/0.19-amidisk-gtk4 https://github.com/das-portal/LibPFS3.git
 cd LibPFS3
 sudo apt install git dpkg-dev build-essential pkgconf libfuse3-dev fuse3 python3 fonts-dejavu-core
-# Ubuntu 24.04 / elementary OS:
-sudo apt install python3-pyqt5 python3-pyqt5.qtsvg
-# OR Debian 13 / Raspberry Pi OS Trixie:
-# sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0
 ./build-and-test.sh
 ```
 
@@ -58,13 +53,13 @@ make test-core safety-test large-test
 ## Quick start: create a new Amiga drive
 
 1. Open **AmiDisk Toolbox** from your applications menu or run `amidisk-toolbox`.
-2. Click **New HDF**. Choose a new filename (existing images are not overwritten), capacity and the **Emulator** profile for Amiberry/AmiKit. A regular RDB image is the usual choice; raw single-partition images are for advanced workflows.
+2. Click **Create image**. Choose a new filename (existing images are not overwritten), capacity and the **Emulator** profile for Amiberry/AmiKit. A regular RDB image is the usual choice; raw single-partition images are for advanced workflows.
 3. Choose a filesystem profile (see below). Add and name partitions as needed, and select bootable only if appropriate. The default RDB layout embeds a checksum-verified compatible native PFS3AIO handler. Keep that default unless you know your emulator's external-handler configuration.
-4. Finish the wizard. Select the desired partition and **Verify**. Repeat for every partition you want to use.
-5. With the emulator closed, select **Read & write**, click **Mount** and confirm the manual-backup warning. Drop files or directories into the Toolbox, or **Open in file manager** and copy them into the mounted partition. Double-click directories to browse; double-click `..` to go up. Keep Amiga `.info` companions with their files.
-6. Close any file manager windows/programs using the mounted volume, click **Unmount**, wait until it is unmounted and verify the partition again. Then attach the HDF to your emulator as a hard drive, with an appropriate compatible native handler and the correct RDB configuration. For booting, you must supply and install your own licensed AmigaOS files and compatible ROMs. A bootable flag alone does not install an operating system.
+4. Finish the wizard. Select the desired partition and **Check disk**. Repeat for every partition you want to use.
+5. With the emulator closed, select **Allow changes**, click **Browse files** and confirm the manual-backup warning. Drop files or directories into the Toolbox, or **Open in file manager** and copy them into the mounted partition. Double-click directories to browse; double-click `..` to go up. Keep Amiga `.info` companions with their files.
+6. Close any file manager windows/programs using the mounted volume, click **Close disk**, wait until it is unmounted and verify the partition again. Then attach the HDF to your emulator as a hard drive, with an appropriate compatible native handler and the correct RDB configuration. For booting, you must supply and install your own licensed AmigaOS files and compatible ROMs. A bootable flag alone does not install an operating system.
 
-To open an existing HDF, stop the emulator, make a verified offline copy, then choose **Open HDF** or drop the copy into the Toolbox. Read-only is the default. **Backups** opens a configurable folder for your manual backups; it does not create or restore a backup automatically. The UI uses ordinary mouse/keyboard navigation rather than a separate application shortcut bank.
+To open an existing HDF, stop the emulator, make a verified offline copy, then choose **Open image** or drop the copy into the Toolbox. Read-only is the default. **Settings → Backup folder** opens a configurable folder for your manual backups; it does not create or restore a backup automatically. The UI uses ordinary mouse/keyboard navigation rather than a separate application shortcut bank.
 
 ## Which filesystem profile should I choose?
 
@@ -129,7 +124,7 @@ Run each command without arguments for usage. Prefer the Toolbox wizard for new 
 
 ## Verification and interrupted writes
 
-The Toolbox **Verify** runs both the library traversal checker and the independent structural checker on the selected unmounted partition. A clean structure does not prove that file contents match what you intended to copy; compare files or checksums separately. The lightweight `pfs3tool verify` alone can miss malformed native index pointers, so use both checkers.
+The Toolbox **Check disk** runs both the library traversal checker and the independent structural checker on the selected unmounted partition. A clean structure does not prove that file contents match what you intended to copy; compare files or checksums separately. The lightweight `pfs3tool verify` alone can miss malformed native index pointers, so use both checkers.
 
 ```sh
 pfs3tool verify Work-copy.hdf --partition 1
@@ -161,7 +156,7 @@ Beta testers: start with a small disposable HDF, copy known files in/out, unmoun
 
 - `src/pfs3.h`: public API; `src/pfs3.c`, `pfs3_write.c`, `pfs3_transaction.c`: core reader, writer and transaction handling. Shared ABI is `libpfs3.so.1`; rebuild consumers against the matching header.
 - `src/fusepfs3.c`: production FUSE helper. The core requires caller-side serialization; the helper provides it. Use bounded ranges (128–256 KiB) with the range API. Do not put the callback-test shim into production builds.
-- `gui/`: Qt Toolbox and image creator; `gui/handlers/`: native handlers and provenance.
+- `gui/`: GTK4 Toolbox and image creator (original Qt source retained for reference); `gui/handlers/`: native handlers and provenance.
 - `extras/pfs3check-0.15.0/`: independent structural checker. `tests/`: synthetic, fault-recovery, profile, mounted and native-handler regressions. Historical diagnostic writers are not production tools.
 - See [transaction design](docs/TRANSACTIONS.md), [indexed design](docs/INDEXED-PFS3-PLAN.md), [qualification notes](docs/QUALIFICATION-SUMMARY.md) and [CI workflow](.github/workflows/build.yml). Older qualification documents describe earlier versions, not current certification.
 - Fork and develop in your own branch. Keep tests reproducible on disposable images, preserve failing fixtures and check both structural integrity and expected file bytes. Contributions and issue reports are welcome, but maintenance is best effort.
@@ -169,3 +164,4 @@ Beta testers: start with a small disposable HDF, copy known files in/out, unmoun
 ## Licence and attribution
 
 This product includes software developed by Michiel Pelt. See [LICENSE](LICENSE), [original PFS3 licence](LICENSE-PFS3-ORIGINAL), [NOTICE](NOTICE) and [native handler provenance](gui/handlers/PROVENANCE.md) for terms and redistribution requirements. Preserve the required notices and attribution in any fork or redistributed build.
+

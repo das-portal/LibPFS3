@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/python3 -Es /usr/lib/amidisk/toolbox.py "$@"
+exec /usr/bin/python3 -Es /usr/lib/amidisk/toolbox_gtk.py "$@"
