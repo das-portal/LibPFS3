@@ -1,85 +1,284 @@
-name: Release candidate
-on: [push, pull_request, workflow_dispatch]
+name: PFS3AIO 26 qualification (not a release)
+on:
+  push:
+    branches: [dev/0.20-pfs3aio26]
+  workflow_dispatch:
 permissions:
   contents: read
+env:
+  AMIKIT_SOURCE: b7e2dfeb80d4915ecd25318c75e659c7a300b83d
+  CROSS_IMAGE: stefanreinauer/amiga-gcc:gcc-v13.4
 jobs:
-  debian:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Compile and test on Debian 13
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: AmiKit/pfs3aio
+          ref: b7e2dfeb80d4915ecd25318c75e659c7a300b83d
+          path: _upstream26
+          persist-credentials: false
+      - name: Pin source, compiler and check upstream regressions
         run: |
-          docker run --rm -e DEBIAN_FRONTEND=noninteractive --shm-size=1g -v "$PWD:/src" -w /src debian:trixie bash -ec '
-            apt-get update
-            apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg fonts-dejavu-core
-            ./build-and-test.sh
-            # Exercise fresh install and same-version reinstall
-            dpkg -i dist/*.deb
-            dpkg -i dist/*.deb
-            /usr/bin/fusepfs3 --version
-            QT_QPA_PLATFORM=offscreen timeout 60 amidisk-toolbox --self-test
-            dpkg -r fusepfs3
-            cd dist && sha256sum *.deb > SHA256SUMS
-          '
+          set -euo pipefail
+          test "$(git -C _upstream26 rev-parse HEAD)" = "$AMIKIT_SOURCE"
+          mkdir -p qualification
+          docker pull "$CROSS_IMAGE"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$CROSS_IMAGE" | tee qualification/compiler-image.txt
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/_upstream26:/src" -w /src/source "$(cat qualification/compiler-image.txt)" -ec '
+            /opt/amiga/bin/m68k-amigaos-gcc --version
+            make -j2 all
+            make -j2 largefile
+            make -j2 pfsdoctor
+            make -j2 -C tools all
+            make guide FULL_VERSION=26
+            python3 tools/hunk.py custom pfs3aio pfs3aio-custom
+            python3 tools/hunk.py custom pfs3aio-largefile pfs3aio-largefile-custom
+          ' | tee qualification/native-build.log
+          make -C _upstream26/source check | tee qualification/upstream-check.log
+      - name: Stage exact candidate bits, preserve explicit old-handler recognition
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, re, shutil, os
+          upstream = Path('_upstream26')
+          src = upstream / 'source'
+          target = Path('gui/handlers')
+          hdf = Path('gui/hdf.py')
+          text = hdf.read_text()
+          names = ['pfs3aio', 'pfs3aio-custom', 'pfs3aio-largefile', 'pfs3aio-largefile-custom']
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          old = {name: digest(target / name) for name in names}
+          assert len(set(old.values())) == 4
+          for name in names:
+              blob = (src / name).read_bytes()
+              assert blob[:4] == b'\x00\x00\x03\xf3' and len(blob) % 4 == 0
+              shutil.copyfile(src / name, target / name)
+          new = {name: digest(target / name) for name in names}
+          assert len(set(new.values())) == 4 and all(new[n] != old[n] for n in names)
+          for name in names:
+              assert text.count(old[name]) == 1, name
+              text = text.replace(old[name], new[name])
+          legacy = '\n    # Previously qualified Toni Wilen handler builds (explicit selection only).\n'
+          for name in names:
+              profile = 'LARGE_FILE' if 'largefile' in name else 'CLASSIC'
+              legacy += f"    '{old[name]}': {profile},\n"
+          marker = 'CUSTOM_HANDLER_PROFILES = {'
+          assert text.count(marker) == 1
+          text = text.replace(marker, marker + legacy)
+          hdf.write_text(text)
+          for guide in target.glob('*.guide'):
+              guide.unlink()
+          for name in ['pfsdoctor', 'pfstrim']:
+              shutil.copyfile(src/'pfsdoctor'/name, target/name)
+          for name in ['pfsformat','setdeldir','setfnsize','setindexing','setlargefile','pfsupdate']:
+              shutil.copyfile(src/'tools'/name, target/name)
+          shutil.copyfile(src/'docs'/'pfs3aio.guide', target/'pfs3aio.guide')
+          shutil.copyfile(upstream/'LICENSE', target/'LICENSE')
+          provenance = (
+              '# Qualification candidate: AmiKit PFS3AIO Revision 26\n\n'
+              'This product includes software developed by Michiel Pelt.\n\n'
+              f"Source: https://github.com/AmiKit/pfs3aio/tree/{os.environ['AMIKIT_SOURCE']}\n\n"
+              f"Compiler container: {Path('qualification/compiler-image.txt').read_text().strip()}\n\n"
+              'Built from pinned public source using upstream make targets; not the official release archive. '
+              'Normal/large-file handlers and checked custom wrappers are distinct. '
+              'These Amiga Hunk executables are not Linux programs. '
+              'Do not use on valuable data before successful qualification.\n'
+          )
+          (target/'PROVENANCE.md').write_text(provenance)
+          (target/'SHA256SUMS').write_text(''.join(
+              f'{digest(path)}  {path.name}\n' for path in sorted(target.iterdir())
+              if path.is_file() and path.name != 'SHA256SUMS'))
+          for name in names:
+              print(f'{name}: old {old[name]} new {new[name]}')
+          PY
+          (cd gui/handlers && sha256sum -c SHA256SUMS)
+          python3 -m py_compile gui/hdf.py
+          git diff --stat
+          mkdir -p qualification/candidate
+          cp -a gui/handlers qualification/candidate/
+          cp gui/hdf.py qualification/candidate/hdf.py
+          (cd qualification/candidate && sha256sum hdf.py handlers/* > CANDIDATE-SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revision26-candidate-not-release
+          path: qualification/
+          if-no-files-found: error
+  core-and-package:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: revision26-candidate-not-release
+          path: qualification
+      - name: Use the exact candidate
+        run: |
+          (cd qualification/candidate && sha256sum -c CANDIDATE-SHA256SUMS)
+          rm -r gui/handlers
+          cp -a qualification/candidate/handlers gui/
+          cp qualification/candidate/hdf.py gui/hdf.py
+      - run: sudo apt-get update && sudo apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-pyqt5 python3-pyqt5.qtsvg fonts-dejavu-core
+      - run: ./build-and-test.sh
+      - name: Verify packaged candidate is exact; fresh install and reinstall
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qual-deb
+          dpkg-deb -x dist/*+ubuntu24.04_amd64.deb /tmp/qual-deb
+          (cd /tmp/qual-deb/usr/lib/amidisk/handlers && sha256sum -c SHA256SUMS)
+          cmp gui/hdf.py /tmp/qual-deb/usr/lib/amidisk/hdf.py
+          cmp gui/handlers/SHA256SUMS /tmp/qual-deb/usr/lib/amidisk/handlers/SHA256SUMS
+          sudo apt-get install -y ./dist/*+ubuntu24.04_amd64.deb
+          sudo dpkg -i dist/*+ubuntu24.04_amd64.deb
+          QT_QPA_PLATFORM=offscreen timeout 60 amidisk-toolbox --self-test
+          sudo dpkg -r fusepfs3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: debian-${{ matrix.runner }}
-          path: |
-            dist/
-            diagnostics-*.zip
-  mounted:
+          name: core-qualification-logs
+          path: diagnostics-*.zip
+  torture:
+    needs: candidate
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [pfs1, pfs2, pfs3, pfs3-large]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: revision26-candidate-not-release
+          path: qualification
+      - name: Exact candidate
+        run: |
+          (cd qualification/candidate && sha256sum -c CANDIDATE-SHA256SUMS)
+          rm -r gui/handlers
+          cp -a qualification/candidate/handlers gui/
+          cp qualification/candidate/hdf.py gui/hdf.py
+      - run: make -j2 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
+      - name: 20,000 mixed operations, two seeds, independent verification
+        run: |
+          set -euo pipefail
+          python3 tests/profile_operations.py --profile "${{ matrix.profile }}" --operations 10000 --seed 260001 | tee torture-1.log
+          python3 tests/profile_operations.py --profile "${{ matrix.profile }}" --operations 10000 --seed 260002 | tee torture-2.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: torture-${{ matrix.profile }}
+          path: torture-*.log
+  mounted-and-boundaries:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: revision26-candidate-not-release
+          path: qualification
+      - run: |
+          (cd qualification/candidate && sha256sum -c CANDIDATE-SHA256SUMS)
+          rm -r gui/handlers
+          cp -a qualification/candidate/handlers gui/
+          cp qualification/candidate/hdf.py gui/hdf.py
       - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf python3-pyqt5 python3-pyqt5.qtsvg
-      - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
-      - run: python3 tests/mounted_regression.py
-      - run: python3 tests/indexed_mounted.py
-      - run: QT_QPA_PLATFORM=offscreen timeout 420 /usr/bin/python3 tests/toolbox_mount.py
-  large-file-boundaries:
+      - run: make -j2 fusepfs3 pfs3rw pfs3tool tests/largefile-boundaries extras/pfs3check-0.15.0/build/pfs3check
+      - name: Real kernel FUSE (skip is a failure), indexed mount and 4 GiB boundaries
+        run: |
+          set -euo pipefail
+          test -c /dev/fuse
+          python3 tests/mounted_regression.py | tee mounted.log
+          python3 tests/indexed_mounted.py | tee indexed-mounted.log
+          QT_QPA_PLATFORM=offscreen timeout 420 /usr/bin/python3 tests/toolbox_mount.py | tee toolbox-mount.log
+          python3 tests/run_largefile_boundaries.py --mount | tee large-boundaries.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mounted-and-boundary-logs
+          path: '*.log'
+  native-amiga:
+    needs: candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf
-      - run: make -j2 fusepfs3 pfs3rw pfs3tool tests/largefile-boundaries extras/pfs3check-0.15.0/build/pfs3check
-      - run: python3 tests/run_largefile_boundaries.py --mount
-  native-handler-smoke:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: revision26-candidate-not-release
+          path: qualification
+      - run: |
+          (cd qualification/candidate && sha256sum -c CANDIDATE-SHA256SUMS)
+          cp -a gui/handlers /tmp/old-handlers
+          rm -r gui/handlers
+          cp -a qualification/candidate/handlers gui/
+          cp qualification/candidate/hdf.py gui/hdf.py
       - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev libfuse2t64 pkgconf python3-venv
-      - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
-      - run: make tests/indexed-transaction
+      - run: make -j2 fusepfs3 pfs3rw pfs3tool tests/indexed-transaction extras/pfs3check-0.15.0/build/pfs3check
       - run: |
           python3 -m venv /tmp/pfs3-native
           /tmp/pfs3-native/bin/pip install 'amifuse==1.0.1' 'amitools[vamos]==0.9.1' 'machine68k==0.5.2' 'greenlet==3.5.6' 'fusepy==3.0.1'
-          /tmp/pfs3-native/bin/python tests/toolbox_native.py
-  ubuntu-package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-pyqt5 python3-pyqt5.qtsvg fonts-dejavu-core
-      - run: ./build-and-test.sh
-      - run: |
-          sudo apt-get install -y ./dist/*+ubuntu24.04_amd64.deb
-          sudo dpkg -i dist/*+ubuntu24.04_amd64.deb
-          /usr/bin/fusepfs3 --version
-          QT_QPA_PLATFORM=offscreen timeout 60 amidisk-toolbox --self-test
-          sudo dpkg -r fusepfs3
-          cd dist && sha256sum *.deb > SHA256SUMS
+      - name: Native Amiga 68k tests, real embedded handlers, fault injection, collisions and dense indexes
+        run: |
+          set -euo pipefail
+          /tmp/pfs3-native/bin/python tests/toolbox_native.py | tee native.log
+      - name: Old and new native handlers and Linux round trips, all four profiles
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tests /tmp/pfs3-native/bin/python - <<'PY' | tee interchange.log
+          from contextlib import closing
+          from pathlib import Path
+          import tempfile
+          from toolbox_native import (hdf, HandlerBridge, create_image, native_put,
+              native_check, host_write, host_check, native_reindex,
+              custom_action, ACTION_SET_INDEXING)
+          for profile in hdf.PROFILES:
+              with tempfile.TemporaryDirectory() as tmp:
+                  folder = Path(tmp)
+                  image = folder/'roundtrip.hdf'
+                  new = create_image(image, profile, size=64)
+                  name = hdf.HANDLERS[hdf.handler_profile(profile)][0]
+                  old = Path('/tmp/old-handlers')/name
+                  expected = {'HostFirst.bin': bytes(range(256))*16}
+                  payload = folder/'payload'
+                  payload.write_bytes(expected['HostFirst.bin'])
+                  host_write(image, 'put', payload, '/HostFirst.bin')
+                  for revision, driver in [('old',old),('26',new),('old2',old),('26again',new)]:
+                      with closing(HandlerBridge(image, driver, read_only=False)) as bridge:
+                          native_check(bridge, expected)
+                          assert custom_action(bridge, ACTION_SET_INDEXING, 0) == int(hdf.is_indexed(profile))
+                          if hdf.is_indexed(profile):
+                              native_reindex(bridge)
+                          for i in range(30):
+                              filename = f'{revision}-{i:02}.bin'
+                              data = (revision.encode()+bytes([i]))*257
+                              native_put(bridge, '/'+filename, data)
+                              expected[filename] = data
+                          bridge.flush_volume()
+                          native_check(bridge, expected)
+                      host_check(image, expected)
+                      filename = f'{revision}-00.bin'
+                      host_write(image,'mv','/'+filename,'/Host-'+filename)
+                      expected['Host-'+filename] = expected.pop(filename)
+                      removed = f'{revision}-01.bin'
+                      host_write(image,'rm','/'+removed)
+                      del expected[removed]
+                      host_check(image, expected)
+                  print(f'PASS exact expected contents after old/new Amiga and Linux round trips: {profile}', flush=True)
+          PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: ubuntu-24.04-amd64
+          name: native-amiga-logs
           path: |
-            dist/
-            diagnostics-*.zip
+            native.log
+            interchange.log
