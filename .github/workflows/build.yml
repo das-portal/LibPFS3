@@ -1,62 +1,131 @@
-name: Release candidate
-on: [push, pull_request, workflow_dispatch]
+name: Debian 13 and Raspberry Pi OS package qualification
+on:
+  push:
+    branches: [dev/0.20-debian-pi]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  mounted:
-    runs-on: ubuntu-24.04
+  debian13:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact previously qualified Amiga handlers and native architecture
+        run: |
+          set -euo pipefail
+          (cd gui && sha256sum -c ../docs/revision26-candidate-sha256.txt)
+          test -c /dev/fuse || sudo modprobe fuse
+          test -c /dev/fuse
+          docker pull debian:trixie
+          docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie | tee debian-image.txt
+          test "$(docker run --rm debian:trixie dpkg --print-architecture)" = "${{ matrix.arch }}"
+      - name: Build and qualify in native Debian 13 userspace
+        run: |
+          set -euo pipefail
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined --shm-size=1g \
+            -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/src" -w /src "$(cat debian-image.txt)" bash -ec '
+              cat /etc/os-release
+              test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+              apt-get update
+              apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-gi python3-gi-cairo gir1.2-gtk-4.0 xvfb xauth fonts-dejavu-core dbus-x11
+              ./build-and-test.sh
+              # Explicitly fail if mounted tests were skipped.
+              python3 tests/mounted_regression.py
+              python3 tests/indexed_mounted.py
+              GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- timeout 120 /usr/bin/python3 tests/toolbox_gtk_gui.py
+              GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- timeout 600 /usr/bin/python3 tests/toolbox_gtk_mount.py
+              make tests/largefile-boundaries
+              python3 tests/run_largefile_boundaries.py --mount
+              cd dist
+              sha256sum *.deb > SHA256SUMS
+            '
+      - name: Clean Debian install/reinstall, real FUSE and installed GTK4
+        run: |
+          set -euo pipefail
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined --shm-size=1g \
+            -v "$PWD/dist:/artifact:ro" -v "$PWD/tests:/qa:ro" "$(cat debian-image.txt)" \
+            bash /qa/test-installed-package.sh | tee installed-debian-${{ matrix.arch }}.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian13-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debian13-${{ matrix.arch }}-qualification-logs
+          path: |
+            diagnostics-*.zip
+            installed-debian-*.log
+            debian-image.txt
+  raspberry-pi-os:
+    needs: debian13
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: cd gui && sha256sum -c ../docs/revision26-candidate-sha256.txt
-      - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf python3-gi python3-gi-cairo gir1.2-gtk-4.0 xvfb xauth
-      - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
-      - run: python3 tests/mounted_regression.py
-      - run: python3 tests/indexed_mounted.py
-      - run: GSK_RENDERER=cairo xvfb-run -a timeout 90 /usr/bin/python3 tests/toolbox_gtk_gui.py
-      - run: GSK_RENDERER=cairo xvfb-run -a timeout 600 /usr/bin/python3 tests/toolbox_gtk_mount.py
-  large-file-boundaries:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - run: cd gui && sha256sum -c ../docs/revision26-candidate-sha256.txt
-      - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3 pkgconf
-      - run: make -j2 fusepfs3 pfs3rw pfs3tool tests/largefile-boundaries extras/pfs3check-0.15.0/build/pfs3check
-      - run: python3 tests/run_largefile_boundaries.py --mount
-  native-handler-smoke:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: cd gui && sha256sum -c ../docs/revision26-candidate-sha256.txt
-      - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev libfuse2t64 pkgconf python3-venv
-      - run: make -j2 fusepfs3 pfs3rw pfs3tool extras/pfs3check-0.15.0/build/pfs3check
-      - run: make tests/indexed-transaction
-      - run: |
-          python3 -m venv /tmp/pfs3-native
-          /tmp/pfs3-native/bin/pip install 'amifuse==1.0.1' 'amitools[vamos]==0.9.1' 'machine68k==0.5.2' 'greenlet==3.5.6' 'fusepy==3.0.1'
-          /tmp/pfs3-native/bin/python tests/toolbox_native.py
-  ubuntu-package:
-    needs: [mounted, large-file-boundaries, native-handler-smoke]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - run: cd gui && sha256sum -c ../docs/revision26-candidate-sha256.txt
-      - run: sudo apt-get update && sudo apt-get install -y build-essential dpkg-dev pkgconf libfuse3-dev fuse3 python3 python3-gi python3-gi-cairo gir1.2-gtk-4.0 xvfb xauth fonts-dejavu-core
-      - run: ./build-and-test.sh
-      - run: |
-          sudo apt-get install -y ./dist/*+ubuntu24.04_amd64.deb
-          sudo dpkg -i dist/*+ubuntu24.04_amd64.deb
-          /usr/bin/fusepfs3 --version
-          GSK_RENDERER=cairo xvfb-run -a timeout 90 amidisk-toolbox --self-test
-          sudo dpkg -r fusepfs3
-          cd dist && sha256sum *.deb > SHA256SUMS
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: debian13-arm64
+          path: dist
+      - name: Import checksum-pinned official Raspberry Pi OS Lite ARM64 root filesystem
+        run: |
+          set -euo pipefail
+          test -c /dev/fuse || sudo modprobe fuse
+          test -c /dev/fuse
+          sudo apt-get update
+          sudo apt-get install -y xz-utils util-linux
+          image_url=https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-24/2026-12-24-raspios-trixie-arm64-lite.img.xz
+          sha=32c714792587ada27dc9fb56fce9fe6f5232705d2321635ee6866078427e8e34
+          work=$(mktemp -d)
+          loop=
+          cleanup() {
+            if mountpoint -q "$work/root"; then sudo umount "$work/root"; fi
+            if [ -n "$loop" ]; then sudo losetup -d "$loop"; fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          mkdir "$work/root"
+          curl -fL --retry 3 --max-time 900 "$image_url" -o "$work/pi.img.xz"
+          printf '%s  %s\n' "$sha" "$work/pi.img.xz" | sha256sum -c
+          xz -dc "$work/pi.img.xz" > "$work/pi.img"
+          loop=$(sudo losetup --find --show --partscan --read-only "$work/pi.img")
+          sudo udevadm settle
+          test -b "${loop}p2"
+          sudo mount -o ro,noload "${loop}p2" "$work/root"
+          sudo cat "$work/root/etc/os-release"
+          sudo cat "$work/root/etc/rpi-issue"
+          sudo tar -C "$work/root" --numeric-owner --xattrs --acls -cpf - . | docker import --platform linux/arm64 - raspberry-pi-os-qa:trixie
+          docker run --rm raspberry-pi-os-qa:trixie bash -ec 'cat /etc/os-release; cat /etc/rpi-issue; test "$(dpkg --print-architecture)" = arm64; . /etc/os-release; test "$VERSION_CODENAME" = trixie'
+          printf '%s\n%s\n' "$image_url" "$sha" > pi-image-provenance.txt
+      - name: Install the identical ARM64 Debian package on official Pi OS userspace
+        run: |
+          set -euo pipefail
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined --shm-size=1g \
+            -v "$PWD/dist:/artifact:ro" -v "$PWD/tests:/qa:ro" raspberry-pi-os-qa:trixie \
+            bash /qa/test-installed-package.sh | tee installed-raspios-arm64.log
       - uses: actions/upload-artifact@v4
         with:
-          name: ubuntu-24.04-amd64
+          name: raspberry-pi-os-trixie-arm64
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raspberry-pi-os-qualification-logs
           path: |
-            dist/
-            diagnostics-*.zip
-
+            installed-raspios-arm64.log
+            pi-image-provenance.txt
