@@ -31,14 +31,17 @@ The latest development build integrates **[AmiKit PFS3AIO Revision '26 (26.0)](h
 | Build | Source | Package and test results |
 |---|---|---|
 | **AmiDisk Toolbox GTK4** (recommended for desktop users) | [Development branch](https://github.com/das-portal/LibPFS3/tree/dev/0.20-amidisk-gtk4-pfs3aio26) | [Ubuntu 24.04 / elementary OS 8 AMD64 artifact](https://github.com/das-portal/LibPFS3/actions/runs/53184863683) |
+| **AmiDisk Toolbox GTK4 – Debian 13 AMD64** | [Development branch](https://github.com/das-portal/LibPFS3/tree/dev/0.20-debian-pi) | [Debian 13 AMD64 artifact](https://github.com/das-portal/LibPFS3/actions/runs/53190922985/artifacts/18421982419) |
+| **AmiDisk Toolbox GTK4 – Debian 13 ARM64** | [Development branch](https://github.com/das-portal/LibPFS3/tree/dev/0.20-debian-pi) | [Debian 13 ARM64 artifact](https://github.com/das-portal/LibPFS3/actions/runs/53190922985/artifacts/18420709810) |
+| **AmiDisk Toolbox GTK4 – Raspberry Pi OS 64-bit (Trixie)** | [Development branch](https://github.com/das-portal/LibPFS3/tree/dev/0.20-debian-pi) | [Pi OS ARM64 artifact](https://github.com/das-portal/LibPFS3/actions/runs/53190922985/artifacts/18422059206) |
 | LibPFS3 / Qt development build | [Development branch](https://github.com/das-portal/LibPFS3/tree/dev/0.20-pfs3aio26) | [Qualification run](https://github.com/das-portal/LibPFS3/actions/runs/53184535330) |
 | Earlier 0.19.0-dev1 beta, including Debian 13 and ARM64 packages | [Development branch](https://github.com/das-portal/LibPFS3/tree/dev/0.19-indexed) | [Historical build artifacts](https://github.com/das-portal/LibPFS3/actions/runs/52580273378) |
 
-The current GTK4 package is built and tested for Ubuntu 24.04 / elementary OS 8 (64-bit x86). Other distributions can build from source, but the current '26 packages for Debian and ARM64 have not been requalified in this refresh.
+The current GTK4 packages are built and tested for Ubuntu 24.04 / elementary OS 8 (AMD64) and Debian 13 Trixie (AMD64 and ARM64). The Debian builds passed native-architecture clean installation, dependency resolution, actual FUSE mounts on all four profiles, GTK4 HDF workflows, reinstallation and removal. The identical Debian ARM64 package also passed installation, all four mounted filesystem profiles, GTK4 self-tests, reinstall and removal in the userspace of the official Raspberry Pi OS Lite ARM64 image dated 2026-12-24, imported on a native ARM64 CI runner. This verifies the distribution userspace but not a physical Raspberry Pi boot, Pi-specific kernel, or desktop session. Debian 12 and 32-bit Raspberry Pi OS have not been qualified. Other distributions can build from source.
 
 ### Install the GTK4 package
 
-Open the [successful GTK4 build](https://github.com/das-portal/LibPFS3/actions/runs/53184863683), find **Artifacts**, download `ubuntu-24.04-amd64`, and extract the ZIP. GitHub may require sign-in and artifacts can expire.
+Choose the artifact for your distribution and CPU architecture from the table above, then extract the ZIP. GitHub may require sign-in and artifacts can expire.
 
 From the extracted directory containing the DEB and checksum manifest:
 
@@ -76,6 +79,7 @@ Further passed tests include:
 - 64 GiB HDF fixture with data above 63 GiB.
 - Execution of the real Amiga 68k handlers using AmiFUSE/VAMOS, including native indexed directories, hash collisions and host/native reindexing.
 - Repeated interoperability between the previous qualified native handler, LibPFS3 and the '26 handler across all four profiles.
+- Debian 13 AMD64 and ARM64 package build, full clean installation, reinstall/removal, mounted and GTK4 graphical workflow tests ([qualification run](https://github.com/das-portal/LibPFS3/actions/runs/53190922985)).
 - Ubuntu/elementary package build, installation, reinstall and graphical workflow tests. The GTK4 GUI branch also passed its separate mounted-HDF, native-handler, large-file and package qualification.
 
 Evidence: [initial qualification](https://github.com/das-portal/LibPFS3/actions/runs/53183957763) · [committed 0.20.0-dev1 qualification](https://github.com/das-portal/LibPFS3/actions/runs/53184535330) · [GTK4 qualification](https://github.com/das-portal/LibPFS3/actions/runs/53184863683) · [detailed qualification report](https://github.com/das-portal/LibPFS3/blob/dev/0.20-pfs3aio26/docs/PFS3AIO-26-QUALIFICATION.md).
