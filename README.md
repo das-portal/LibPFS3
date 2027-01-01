@@ -6,9 +6,11 @@ LibPFS3 is a native C library and FUSE 3 driver for Amiga Professional File Syst
 
 This is a personal-use project shared as a starting point for the community. Forks, further development, independent testing and contributions are welcome. There is no promise of ongoing maintenance, support or a release schedule.
 
-> **GTK4 development preview: 0.19.0-dev4.** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
+> **GTK4 development preview: 0.20.0-dev1 (AmiKit PFS3AIO '26).** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
 
-[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/workflows/build.yml?query=branch%3Adev%2F0.19-amidisk-gtk4) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
+[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/workflows/build.yml?query=branch%3Adev%2F0.20-amidisk-gtk4-pfs3aio26) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
+
+This branch preserves the GTK4 interface and adopts the exact handler bytes and creator from the [qualified LibPFS3 0.20.0-dev1 commit](https://github.com/das-portal/LibPFS3/commit/f1649feaf1cb726be884bf636c6e208236adb170). See [the qualification report](docs/PFS3AIO-26-QUALIFICATION.md). Existing images are not upgraded automatically.
 
 ## Installation
 
@@ -34,7 +36,7 @@ Only install the one matching package after its checksum passes. The package inc
 ### Build from source
 
 ```sh
-git clone --branch dev/0.19-amidisk-gtk4 https://github.com/das-portal/LibPFS3.git
+git clone --branch dev/0.20-amidisk-gtk4-pfs3aio26 https://github.com/das-portal/LibPFS3.git
 cd LibPFS3
 sudo apt install git dpkg-dev build-essential pkgconf libfuse3-dev fuse3 python3 fonts-dejavu-core
 sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0
