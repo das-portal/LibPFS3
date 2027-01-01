@@ -8,7 +8,7 @@ FUSE_CFLAGS ?= $(shell $(PKG_CONFIG) fuse3 --cflags 2>/dev/null)
 FUSE_LIBS ?= $(shell $(PKG_CONFIG) fuse3 --libs 2>/dev/null)
 OBJDIR = .obj
 LIB_OBJS = $(OBJDIR)/pfs3.o $(OBJDIR)/pfs3_write.o $(OBJDIR)/pfs3_transaction.o
-LIB_VERSION = 0.19.0
+LIB_VERSION = 0.20.0
 LIB_SONAME = libpfs3.so.1
 LIB_SHARED = libpfs3.so.$(LIB_VERSION)
 

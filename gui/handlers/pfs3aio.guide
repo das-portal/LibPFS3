@@ -1,0 +1,1189 @@
+@database pfs3aio.guide
+@author "Jan Zahurancik / AmiKit"
+@$VER: pfs3aio.guide 26.0 (31.12.2026)
+@wordwrap
+@toc Main
+
+@node Main "pfs3aio 26.0"
+
+                              @{b}pfs3aio 26.0@{ub}
+                     @{fg shine}PFS3 All-In-One, Revision '26@{fg text}
+
+         A fork of Toni Wilen's pfs3aio by Jan Zahurancik / AmiKit
+
+
+                        @{" Overview             " link Overview}
+                        @{" What's new           " link WhatsNew}
+
+                        @{" Installation         " link Installation}
+                        @{" Requirements         " link Requirements}
+                        @{" Limits               " link Limits}
+
+                        @{" The tools            " link Tools}
+                        @{" Amiga does not boot? " link Rescue}
+                        @{" About                " link About}
+
+@endnode
+
+@node Overview "Overview"
+
+OVERVIEW
+========
+
+@{b}This is a fork of Toni Wilen's pfs3aio:@{ub}
+https://github.com/tonioni/pfs3aio
+
+pfs3aio is Toni Wilen's all-in-one version of the Professional File
+System III by Michiel Pelt for the Amiga. It stores the files on a hard
+disk, SSD or SD card, in place of the FFS that comes with AmigaOS.
+Revision '26 contains the work of all authors of the original and my
+changes, which I offer back to it.
+
+26 is the year of this release, 2026. It is not the next version of the
+original, which has its own version numbers. Please report bugs of
+Revision '26 to me, not to the authors of the original:
+https://github.com/AmiKit/pfs3aio/issues
+___
+
+@{b}DISCLAIMER@{ub}
+
+THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED. YOU USE IT AT YOUR OWN RISK. THE AUTHORS ARE NOT LIABLE FOR
+ANY DAMAGE OR LOSS OF DATA THAT ITS USE MAY CAUSE. BACK UP YOUR DATA
+BEFORE YOU INSTALL IT.
+
+
+@{"Back" link Main}
+@endnode
+
+@node WhatsNew "What's new"
+
+WHAT'S NEW
+==========
+
+by Jan Zahurancik / AmiKit. What is by others is marked: (JP) is
+Jaroslav Pulchart, (SR) Stefan Reinauer and (CS) Christer Solskogen.
+More of their work is in pfs3aio.readme, section THE WORK BEFORE
+REVISION '26.
+
+Highlights of this version compared to release 3.1 of the original
+(pfs3aio 19.2): a saved file is safe on the disk sooner, drawers with
+many files are faster, pfsdoctor saves files from a damaged disk, and
+the update is one command with a way back.
+___
+
+@{b}PFS3AIO, THE FILE SYSTEM@{ub}
+
+@{b}Faster (times of an emulated A1200, 19.2 -> 26.0)@{ub}
+
+ o Drawers with many files: making 1000 files takes 36 % less time (30.1
+   -> 19.4 seconds), deleting them 43 % less (26.2 -> 14.9 seconds).
+   PFS3 first looks for each name among all the others, and that search
+   now takes less time (partly JP and CS).
+
+ o Reading a file in small pieces, as many programs do with texts and
+   scripts, takes 40 % less time (408 KB: 6.3 -> 3.8 seconds). PFS3 now
+   asks the drive for up to 4 KB at once, before it was 512 bytes.
+
+ o Writing a large file takes 11 % less time (3.8 MB: 4.4 -> 3.9
+   seconds) (JP and CS).
+
+ o Drawers with thousands of files can get an index (JP). PFS3 then goes
+   straight to a name instead of reading the whole drawer: 3000 files
+   were made in 40 seconds instead of 178 and deleted in 22 instead of
+   166. setindexing with ON switches it on for a partition. Older
+   versions cannot read such a partition, OFF takes the index away
+   again.
+
+@{b}Better@{ub}
+
+ o A saved file is safe on the disk after about 1 second, also while
+   programs keep using the disk (partly SR). Release 3.1 waited until
+   the disk was quiet.
+
+ o A power cut is less of a risk on drives with a cache of their own.
+   The drive has to store your files before the entry that makes them
+   valid.
+
+ o Two programs can write to the same file and lock parts of it
+   (MODE_READWRITE, LockRecord) (JP). Before, the second one got the
+   error "object in use".
+
+ o Most damage on a partition no longer stops the Amiga at boot with an
+   error window (partly CS, JP and SR). When it cannot be used safely,
+   it is write protected or not mounted until pfsdoctor repairs it.
+
+ o You can change files on a card in another computer and put it back.
+   When its device reports the change of the card, PFS3 now reads it
+   anew. Before, it went on with what it had in memory and could write
+   over the new files.
+
+ o You can use a disk and its clone at the same time.
+
+ o You can delete files on a disk that is so full of small files that
+   nothing could be changed any more.
+
+ o A file name that is too long gives an error (JP). Before, it was cut,
+   and two files with long names could become one.
+
+ o A program can no longer save over a file that you protected against
+   writing. MODE_NEWFILE checked only the D bit, now the W bit too, as
+   FFS does.
+
+@{b}Fixed@{ub}
+
+ o Fixed a rare freeze when deleting or renaming (JP), and a volume that
+   got locked by a hard link to a drawer inside that same drawer.
+
+ o Fixed lost data at the end of files just below 4 GB.
+
+ o Fixed wrong data from a card with weak places. The card drivers of
+   Emu68 1.0.7 and of Emu68 26.0 do not tell when a read or write fails
+   there, and programs got what was in memory before. PFS3 now notices
+   it and tries again up to four times, in small pieces. It shows an
+   error only when that does not help.
+
+ o Fixed files that could be damaged after a wrong card was in the
+   drive. After "Cancel" in the error window PFS3 went on with that
+   card, and later it could write over your files.
+
+ o Fixed a deleted file that was open from .DELDIR: another file could
+   get its blocks while a program was reading it.
+
+ o Fixed a file with a damaged size: reading or writing its end could
+   reach another file (partly CS, JP and SR).
+
+ o Fixed files listed twice or left out when others change during the
+   listing (partly JP).
+
+ o Fixed reading a file that another program is still writing (JP). At
+   its end the reader could get an error or wrong bytes.
+
+ o Fixed "Retry" on a drive that did not answer for a moment (partly
+   CS). The volume stayed locked, and above 4 GB a write could go to a
+   wrong place.
+
+ o Fixed the size, date and protection bits that hard links show (JP),
+   and soft links in the middle of a path.
+___
+
+@{b}PFSDOCTOR (partly CS, JP and SR)@{ub}
+
+@{b}Faster@{ub}
+
+ o Checking an empty partition of 256 MB takes 12 seconds, with
+   pfsdoctor 20.0 it was 24.
+
+@{b}Better@{ub}
+
+ o pfsdoctor now brings back what it used to delete. PFS3 leaves older
+   copies of its blocks on the disk, and REPAIR takes lost drawers,
+   names and files from the newest one that fits. Deleted files normally
+   stay deleted.
+
+ o Files whose name is nowhere on the disk any more are not lost. They
+   get a number and are in the new drawer Recovered.
+
+ o A bad sector costs only what is in its block. A drive that stops
+   answering is no longer taken for one with bad sectors: REPAIR ends
+   and deletes nothing.
+
+@{b}Fixed@{ub}
+
+ o Fixed repairs that damaged healthy volumes, for example with another
+   partition size in the RDB than the one it was formatted with, or
+   without enough memory. Now pfsdoctor goes by the volume, or stops and
+   says so.
+
+ o Fixed checks and repairs that never ended. The last line and the
+   return code tell the result: 0 no errors left, 5 errors left, 20
+   could not run. CTRL-C ends a check.
+___
+
+@{b}PFSUPDATE AND RDBRESCUE, new@{ub}
+
+ o One command installs the new version on a drive that already uses
+   PFS3. pfsupdate writes the handler into the RDB, without HDToolBox. A
+   power cut meanwhile leaves the old handler or the new one.
+
+ o You can go back. pfsupdate with FORCE writes an older handler, and
+   when the Amiga does not boot any more, rdbrescue on a Windows PC
+   makes the earlier one active again. Release 20.0 is the exception:
+   its file has another form, and neither of them takes it. If a
+   partition has an index, switch it off first with setindexing.
+___
+
+@{b}PFSTRIM, new@{ub}
+
+ o For NVMe drives: pfstrim can help the drive stay fast. It tells the
+   drive through nvme.device which blocks are free (TRIM). It checks the
+   partition first and sends nothing when it finds an error. The files
+   in .DELDIR are left alone. TEST only lists the free blocks.
+
+ o It needs an NVMe drive on the nvme.device by rondoval, which is for
+   AmigaOS 3.x and Emu68 on a Raspberry Pi 4 or CM4:
+   https://github.com/rondoval/emu68-driver-stack
+
+ o I tested it in an emulator with a simulated NVMe drive, not on a real
+   one yet. Make a backup before you use it.
+
+
+@{"Back" link Main}
+@endnode
+
+@node Installation "Installation"
+
+INSTALLATION
+============
+
+Back up your data first, and have a Windows PC at hand that can read the
+drive: it is the way back when the Amiga no longer boots.
+
+
+ @{" A drive that already uses PFS3 " link Update}
+ @{" A new drive without PFS3       " link NewDrive}
+ @{" Which version to install       " link Which}
+
+
+@{"Back" link Main}
+@endnode
+
+@node Update "A drive that already uses PFS3"
+
+A DRIVE THAT ALREADY USES PFS3
+==============================
+
+1. Unpack pfs3aio_26.lha to RAM:.
+
+2. Open a Shell on the Amiga and check each of your PFS3 partitions:
+
+      cd RAM:pfs3aio_26
+      pfsdoctor DH0: CHECK
+
+   DH0: and DH1: are examples: give the names of yours. The last line
+   has to be "No errors found". If it is not, do not install yet: back
+   up what can still be read, then run "pfsdoctor DH0: REPAIR". After
+   "out of memory" nothing is known: this Amiga has too little memory
+   for the check.
+
+3. Install the new version:
+
+      pfsupdate pfs3aio DH0: DH1:
+
+   For each partition it answers, for example "DH0: filesystem 26.0
+   written to the RDB, active after a reboot". Another partition of the
+   same drive answers "the RDB already has filesystem 26.0 or newer".
+   Any other answer: @{"pfsupdate" link pfsupdate}
+
+4. Copy pfsdoctor to C:, also over an older one. You need it after a
+   power cut, and RAM: is empty after a reboot:
+
+      Copy pfsdoctor C:
+
+5. Reboot. "Version DH0:" in a Shell then shows "pfs3aio 26.0".
+
+When the Amiga no longer boots, or to go back to 19.2:
+@{"When the Amiga does not boot" link Rescue}
+
+These tools cannot put release 20.0 back.
+
+
+@{"Back" link Installation}
+@endnode
+
+@node NewDrive "A new drive without PFS3"
+
+A NEW DRIVE WITHOUT PFS3
+========================
+
+1. Unpack pfs3aio_26.lha to RAM:.
+
+2. Open a Shell on the Amiga and type:
+
+      cd RAM:pfs3aio_26
+      Copy pfs3aio L:
+      Copy pfsformat C:
+
+3. Start HDToolBox (in the Tools drawer), select the drive and click
+   Partition Drive.
+
+4. Tick Advanced Options, click Add/Update..., then Add New File System,
+   enter L:pfs3aio and DosType 0x50465303.
+
+5. Select the partition and note its name, such as DH1. Click Change...,
+   choose the file system with DosType 0x50465303 and set Block size
+   512, Buffers 512, MaxTransfer 0x1FE00 and Mask 0x7FFFFFFE.
+
+6. Click OK, then Save Changes to Drive, and reboot.
+
+7. Format the partition in a Shell. This erases everything on it:
+
+      pfsformat DEVICE=DH1: NAME=Work QUICK
+
+   DH1: is the name from step 5 and Work the name of the new volume.
+   QUICK takes seconds. Without it every sector is written first.
+
+What these values mean: @{"quick guide" link Values}
+
+
+@{"Back" link Installation}
+@endnode
+
+@node Values "The values of a partition"
+
+THE VALUES OF A PARTITION
+=========================
+
+@{b}Block size: 512.@{ub} With larger blocks (1024 to 4096) each small file takes
+more space, and release 3.1 (19.2) cannot read the volume. Large
+partitions work with 512 too.
+
+@{b}Buffers: 512.@{ub} Buffers keep recently used directories in memory. 512 take
+about 0.5 MB, up to 2 MB on partitions above 101 GiB or with larger
+blocks. The most is 600.
+
+30, the default of HDToolBox, means 150 buffers (about 0.15 MB). Use it
+on an Amiga with little memory. If the memory is too short for the
+number you set, the handler takes fewer. If it needs more buffers later,
+it adds them.
+
+@{b}MaxTransfer: 0x1FE00.@{ub} It is the most the drive gets in one read or
+write. Some controllers lose data with a larger value. A smaller value
+is only slower. Mask: 0x7FFFFFFE, unless the manual of the controller
+says otherwise.
+
+
+@{"Back" link NewDrive}
+@endnode
+
+@node Which "Which version to install"
+
+WHICH VERSION TO INSTALL
+========================
+
+@{b}Not sure? Install pfs3aio.@{ub} It is the right one for almost every Amiga.
+
+ o @{b}pfs3aio@{ub} (recommended): always, unless you need one of the three below
+
+ o @{b}pfs3aio-custom@{ub}: you have an old hard disk controller that cannot load
+   pfs3aio at boot
+
+ o @{b}pfs3aio-largefile@{ub}: you need files of 4 GB and more. A partition
+   switched to large files then needs this version: @{"setlargefile" link setlargefile}
+
+ o @{b}pfs3aio-largefile-custom@{ub}: you need files of 4 GB and more on such an
+   old controller
+
+
+@{"Back" link Installation}
+@endnode
+
+@node Requirements "Requirements"
+
+REQUIREMENTS
+============
+
+ o pfs3aio: AmigaOS 1.x, 2.x or 3.x, 68000 or better.
+
+ o pfsdoctor, pfsupdate, pfsformat, setdeldir, setfnsize, setlargefile,
+   setindexing: AmigaOS 2.04 or newer.
+
+ o pfstrim: AmigaOS 3.x and an NVMe drive on the nvme.device by
+   rondoval, for Emu68 on a Raspberry Pi 4 or CM4:
+   https://github.com/rondoval/emu68-driver-stack
+
+ o rdbrescue.exe: 64-bit Windows.
+
+@{b}Tested on@{ub}
+
+ o A real Amiga 1200 with Emu68 1.0.7 and with Emu68 26.0, on an SD
+   card.
+
+ o Emulated Amigas from the A500 to the A4000: 68000 to 68060, Kickstart
+   2.04 to 3.2.3.
+
+ o pfstrim was not tested on a real NVMe drive yet.
+
+
+@{"Back" link Main}
+@endnode
+
+@node Limits "Limits"
+
+LIMITS
+======
+
+ o A name longer than the limit of the volume (31 characters, unless set
+   otherwise with pfsformat or setfnsize) gives error 210.
+
+ o A partition with an index (setindexing) cannot be read by older
+   versions of PFS3. setindexing with OFF takes the index away again.
+
+ o Never use an older pfsdoctor on a partition with an index. It does
+   not know it, and its REPAIR can destroy the volume.
+
+ o A program that lists a drawer with an index can miss a file that
+   another one renames at that moment.
+
+
+@{"Back" link Main}
+@endnode
+
+@node Tools "The tools"
+
+THE TOOLS
+=========
+
+ @{" pfsupdate    " link pfsupdate}  puts a new version on a drive that has PFS3
+ @{" pfsdoctor    " link pfsdoctor}  checks and repairs a partition
+ @{" pfsformat    " link pfsformat}  formats a partition
+ @{" pfstrim      " link pfstrim}  tells an NVMe drive which blocks are free
+ @{" setindexing  " link setindexing}  an index for drawers with thousands of files
+ @{" setdeldir    " link setdeldir}  how many deleted files .DELDIR keeps
+ @{" setfnsize    " link setfnsize}  longer file names
+ @{" setlargefile " link setlargefile}  switches files of 4 GB and more on
+ @{" rdbrescue    " link Rescue}  on a Windows PC, when the Amiga does not boot
+
+
+@{"Back" link Main}
+@endnode
+
+@node pfsupdate "pfsupdate"
+
+PFSUPDATE
+=========
+
+pfsupdate puts a new version of PFS3 on a drive that already uses PFS3.
+It writes the handler into the Rigid Disk Block (RDB), from where the
+Amiga loads its filesystems at boot. Your files stay as they are.
+___
+
+@{b}USAGE@{ub}
+
+   pfsupdate FILE/A,DRIVES/A/M,FORCE/S,CHECK/S
+
+FILE is the new handler, DRIVES are your PFS3 partitions. In a Shell, in
+the drawer of the unpacked archive:
+
+ o @{b}pfsupdate pfs3aio DH0: DH1:@{ub}: writes the new version. Reboot to use
+   it.
+
+ o @{b}pfsupdate pfs3aio DH0: DH1: CHECK@{ub}: writes nothing, only tells whether
+   the new version is already there or can be written
+
+ o @{b}pfsupdate L:pfs3aio19 DH0: DH1: FORCE@{ub}: goes back to an older version,
+   here 19.2
+
+When the Amiga does not boot afterwards: @{"When the Amiga does not boot" link Rescue}
+
+A drive without PFS3 is not changed. How to install one:
+@{"A new drive without PFS3" link NewDrive}
+___
+
+@{b}WHAT REPLACES WHAT@{ub}
+
+ o A newer version replaces an older one, and the same version with
+   other contents, such as a beta. A drive that already has this version
+   or a newer one stays as it is.
+
+ o pfs3aio-largefile is replaced only by pfs3aio-largefile, because
+   volumes switched with setlargefile do not mount with pfs3aio.
+
+ o pfs3aio-custom is replaced only by pfs3aio-custom, because a
+   controller that needs it does not boot with pfs3aio.
+
+ o FORCE replaces any of them, also with an older version.
+___
+
+@{b}BACK TO 19.2@{ub}
+
+"L:pfs3aio19" is a copy of the 19.2 handler, the file pfs3aio from the
+archive of release 3.1. Run "setindexing DH0: OFF" first on a partition
+with an index, because 19.2 cannot read it. Nor can it read a partition
+with blocks larger than 512 bytes. Do not format such a partition: its
+files are there again with the new handler. 19.2 can mount a partition
+switched with setlargefile, but shows wrong sizes and cuts files when it
+copies them: do not use it there.
+
+Release 20.0 cannot be put back with these tools: its file has another
+form, and neither pfsupdate nor rdbrescue takes it.
+___
+
+@{b}ANSWERS@{ub}
+
+@{b}written to the RDB, active after a reboot@{ub}
+   Done. Reboot to use the handler.
+
+@{b}the RDB already has filesystem N.M or newer@{ub}
+   Nothing is written. FORCE writes an older one.
+
+@{b}the RDB has another filesystem, N.M can replace it@{ub}
+   Only with CHECK. Run pfsupdate without CHECK to update.
+
+@{b}the RDB has pfs3aio-largefile, FORCE replaces it@{ub}
+   FILE is not pfs3aio-largefile. Nothing is written.
+
+@{b}the RDB has pfs3aio-custom, FORCE replaces it@{ub}
+   FILE is not a "-custom" version. Nothing is written.
+
+@{b}not a PFS3 handler with a version string@{ub}
+   FILE is not whole or not a single code hunk, the form the RDB loaders
+   read (pfs3aio 20.0 of 2023 is not). Nothing is written.
+
+@{b}not enough free blocks in the RDB@{ub}
+   Each run takes new blocks and the earlier handlers stay. Nothing is
+   written.
+
+@{b}the RDB is not consistent, two filesystems for this partition in the RDB@{ub}
+   Another program changed the RDB, or it is damaged. Nothing is
+   written: @{"When the Amiga does not boot" link Rescue}
+
+@{b}no RDB with 512 byte blocks and without bad blocks, no PFS3 filesystem
+for this partition in the RDB, not a partition of a disk, cannot open
+its device, no buffer memory within its Mask@{ub}
+   The drive is not one that pfsupdate changes. Nothing is written. Is
+   the partition mounted from "DEVS:DOSDrivers"? Copy pfs3aio over the
+   file that its "FileSystem" line names.
+
+@{b}read or write error@{ub}
+   Run pfsupdate again before a reboot.
+
+The return code is 0 when every drive has the handler, 5 when a drive is
+left out or, with CHECK, when FILE can replace its handler, 10 when FILE
+cannot be read or is not a PFS3 handler, and 20 after a read or write
+error.
+___
+
+@{b}HOW IT WRITES@{ub}
+
+The handler goes into free blocks of the RDB, with a stack of 8192
+bytes, and each block is read back. Only then one write switches to it,
+so a power cut leaves the old or the new handler whole. The old one
+stays in the RDB unused. Only partitions with a DosType starting with
+PFS or PDS, a PFS3 handler for them in the RDB, 512 byte blocks and no
+bad block list are changed.
+
+
+@{"Back" link Tools}
+@endnode
+
+@node pfsdoctor "pfsdoctor"
+
+PFSDOCTOR
+=========
+
+pfsdoctor checks and repairs PFS3 volumes (PFS\\1, PFS\\2, PFS\\3). It
+works on the partition of a device, not on a mounted volume. The volume
+cannot be used while pfsdoctor runs and comes back when it ends.
+___
+
+@{b}USAGE@{ub}
+
+   pfsdoctor DEVICE/A,INFO/S,CHECK/S,REPAIR/S,SEARCH/S,UNFORMAT/S,
+             VERBOSE/S,NONINTERACTIVE/S,LOGFILE/K,DIRECTSCSI/S
+
+DEVICE is the device name, with or without the colon, for example DH0:.
+Exactly one of INFO, CHECK, REPAIR, SEARCH and UNFORMAT is required.
+
+Example: pfsdoctor DH0: CHECK
+
+Run CHECK first and REPAIR only after a backup of what can still be
+read.
+___
+
+@{b}COMMANDS@{ub}
+
+ o @{b}INFO@{ub}: shows the rootblock and its extension with the options, the
+   reserved area, the free blocks and the PFS version that formatted the
+   disk
+
+ o @{b}CHECK@{ub}: checks the volume once and reports each error
+
+ o @{b}REPAIR@{ub}: checks the volume and fixes what it finds, in passes until a
+   pass finds nothing. It writes to the disk.
+
+ o @{b}SEARCH@{ub}: does the same as CHECK
+
+ o @{b}UNFORMAT@{ub}: undoes a quick format and repairs the volume. Files written
+   after the format are lost: copy them to another disk first. Old files
+   whose place they took have wrong contents. Back up the data and
+   format the partition afterwards. It writes to the disk.
+
+CTRL-C stops CHECK and the volume comes back. A REPAIR that has begun to
+fix something is finished first.
+___
+
+@{b}WHAT REPAIR BRINGS BACK@{ub}
+
+PFS3 leaves older copies of its blocks on the disk. When a block with
+the entries of a drawer is lost, REPAIR takes the newest copies that
+fit. What was deleted before the damage normally stays deleted.
+
+A file or drawer whose name is nowhere on the disk any more is in the
+drawer "Recovered" in the root of the volume, as "File 1234" or "Drawer
+1234". When only a part of a name is lost, it can end with _. Without
+room for "Recovered" pfsdoctor says so and keeps these files on the
+disk: remove a drawer, then run REPAIR again.
+___
+
+@{b}MEMORY@{ub}
+
+CHECK and REPAIR need one bit of memory for each block of the volume, in
+one piece, and up to 1 MB more. With blocks of 512 bytes that is about
+25 MB for 100 GB, with blocks of 4096 bytes about 3 MB. When there is
+not enough, pfsdoctor stops with "out of memory" and return code 20.
+___
+
+@{b}OPTIONS@{ub}
+
+ o @{b}VERBOSE@{ub}: more messages
+
+ o @{b}NONINTERACTIVE@{ub}: answers every question with its first choice (ok,
+   continue), which suits scripts
+
+ o @{b}LOGFILE@{ub}: creates the file, but this version writes nothing to it, so
+   redirect the output instead ("pfsdoctor DH0: CHECK >RAM:check.log")
+
+ o @{b}DIRECTSCSI@{ub}: tries direct SCSI access first and falls back to
+   detecting the access mode (trackdisk, TD64, NSD, direct SCSI)
+___
+
+@{b}QUESTIONS@{ub}
+
+Without NONINTERACTIVE, pfsdoctor asks before it changes the volume in a
+way that cannot be undone. When the rootblock is not found, it offers to
+search for a misplaced rootblock and then to build a new one, which
+destroys a partition that is not PFS. When it finds a misplaced
+partition, it offers to write a mountlist for it. Answer 1 for the first
+choice and 0 to cancel. CHECK asks the same, but writes nothing to the
+volume.
+
+When the partition has another size in the RDB than the volume was
+formatted with, pfsdoctor works on the volume as it was formatted and
+offers a mountlist for it too. With NONINTERACTIVE it writes no
+mountlist.
+
+REPAIR and UNFORMAT leave a partition alone that another filesystem has
+now. When its bootblock and the RDB both name that filesystem, they say
+"Bootblock has wrong ID" and write nothing. To get the old PFS3 volume
+back, give the partition its PFS3 DosType again first.
+___
+
+@{b}RETURN CODE@{ub}
+
+pfsdoctor returns 0 when no error is left, 5 when it found errors that
+are not repaired, and 20 when it could not run. The last line says the
+same in words.
+
+
+@{"Back" link Tools}
+@endnode
+
+@node pfsformat "pfsformat"
+
+PFSFORMAT
+=========
+
+pfsformat formats a partition as a PFS3 volume and erases everything on
+it.
+___
+
+@{b}USAGE@{ub}
+
+   pfsformat DEVICE=DRIVE/K/A,NAME/K/A,NOICONS/S,QUICK/S,
+             DELDIRBLOCKS=DD/K/N,FILENAMESIZE=FNSIZE/K/N,VERIFY/S,
+             RESERVED/K,INDEXING/S
+
+Example: pfsformat DEVICE=DH1: NAME=Work QUICK
+
+Most volumes need no other option. pfsformat lists the parameters and
+asks to press Enter before it begins, and Ctrl-C stops it.
+
+ o @{b}DEVICE, DRIVE@{ub}: the partition, a device name such as DH1: or the name
+   of a volume on it such as "Work:"; a path is refused
+
+ o @{b}NAME@{ub}: the volume name, 1 to 30 characters without : and /
+
+ o @{b}QUICK@{ub} (off): writes only the new volume; without it every sector of
+   the partition is written first, which takes long on a large partition
+
+ o @{b}VERIFY@{ub} (off): with a full format, reads every sector back and asks to
+   continue or break on a mismatch
+
+ o @{b}NOICONS@{ub} (off): leaves out the Trashcan and the disk icon
+
+ o @{b}DELDIRBLOCKS, DD@{ub} (2): blocks of the delete directory, 0 to 32, 0
+   switches it off
+
+ o @{b}FILENAMESIZE, FNSIZE@{ub} (32): file names up to one character less than
+   the value, from 32 to 107
+
+ o @{b}RESERVED@{ub} (from the partition size): size of the reserved area in KiB,
+   or in MB with "m" such as "200m"
+
+ o @{b}INDEXING@{ub} (off): switches on indexed directories, which makes the
+   volume PFS\\3
+
+After the format it prints the size of the reserved area and of the data
+area. Every failure returns 20, except a missing icon, which it only
+reports.
+
+A script feeds it a file holding an empty line in place of the Enter:
+"pfsformat <enter.txt DEVICE=DH1: NAME=Work QUICK". Input that ends
+before an Enter stops it.
+___
+
+@{b}DELETE DIRECTORY@{ub}
+
+Each block of the delete directory (.DELDIR) is one reserved block and
+lists 31 files, so the default of 2 blocks keeps up to the last 62
+deleted or overwritten files and 32 blocks up to 992. When it is full,
+the next one takes the place of the oldest entry. A listed file keeps
+its anodes and its data blocks count as free space. When new data takes
+any of them, the file leaves the list. The delete directory therefore
+costs no data space, only its blocks and the anodes of the listed files
+in the reserved area. setdeldir changes the number of blocks later.
+___
+
+@{b}FILE NAME LENGTH@{ub}
+
+A directory entry holds a name in as many bytes as the name has, so a
+larger FILENAMESIZE costs nothing until names get longer. Longer names
+make the entries larger, so a directory needs more directory blocks of
+the reserved area. A longer name is refused. setfnsize raises the limit
+later, but it can never be lowered.
+___
+
+@{b}RESERVED AREA@{ub}
+
+Only a partition with very many small files needs RESERVED, for example
+"RESERVED=200m".
+
+The format splits the partition into the reserved area, which holds the
+directory blocks, the anodes, the bitmap and the delete directory, and
+the data area for the contents of files. Neither takes space from the
+other. Without RESERVED the handler sizes the reserved area from the
+size of the partition:
+
+   partition  reserved block  default reserved area  share of the partition
+   100 MB     1 KiB           4.8 MB                 5 %
+   1 GB       1 KiB           23.5 MB                2.5 %
+   4 GB       1 KiB           61.9 MB                1.6 %
+   32 GB      1 KiB           265.7 MB               0.9 %
+   100 GB     1 KiB           701.6 MB               0.7 %
+   200 GB     2 KiB           1140 MB                0.6 %
+   1 TB       4 KiB           3010 MB                0.3 %
+
+The reserved blocks are 1 KiB up to about 101 GiB, 2 KiB up to about 411
+GiB and 4 KiB above, and never smaller than the blocks of the volume, so
+with 4096 byte blocks always 4 KiB.
+
+1000 empty files with 12 character names take about 50 reserved blocks
+of 1 KiB for their directory blocks and anodes, and a fragmented file
+takes one anode per fragment. The default area runs out before the data
+area only when the files average below about 1 KB on 100 MB, rising to
+about 16 KB on 1 TB. Then creating files and directories and writing to
+files fail with 221 Disk full although there is free data space.
+
+RESERVED sets the size of the reserved area at the format, and the data
+area changes by as much the other way. The area cannot grow later. It
+can also be smaller than the default, down to a minimum that holds the
+bitmap twice, as every commit writes each changed bitmap block to a free
+reserved block, and the blocks the format makes. On 2 GiB with 512 byte
+blocks the minimum is 1088 blocks of 1 KiB. A smaller size gives the
+minimum, and pfsformat says so. Each file and directory takes reserved
+blocks, so a small area fills up with few files. The handler refuses
+more than 2044 MB with 1 KiB reserved blocks, 4088 MB with 2 KiB and
+8176 MB with 4 KiB, and an area larger than the partition. Without QUICK
+it refuses only after the full format has written every sector. A
+handler without RESERVED answers "RESERVED is not supported by this
+device" before anything is written.
+___
+
+@{b}INDEXED DIRECTORIES@{ub}
+
+With INDEXING the new volume gets indexed directories (PFS\\3), so a
+lookup in a large directory reads a few blocks instead of the whole
+directory. Older handlers and boot ROMs do not mount PFS\\3: leave it
+out when one of them has to read the partition, as when the RDB or the
+ROM still holds an older one. setindexing switches it on or off later.
+
+
+@{"Back" link Tools}
+@endnode
+
+@node pfstrim "pfstrim"
+
+PFSTRIM
+=======
+
+pfstrim tells an NVMe drive on nvme.device which blocks of a PFS3
+partition are free (TRIM), so the drive keeps its write speed.
+
+@{b}Tested in an emulator with a simulated NVMe drive, not on a real one
+yet.@{ub} Make a backup before you use it.
+___
+
+@{b}REQUIREMENTS@{ub}
+
+ o An NVMe drive on the nvme.device by rondoval, which is for AmigaOS
+   3.x and Emu68 on a Raspberry Pi 4 or CM4:
+   https://github.com/rondoval/emu68-driver-stack
+
+ o The partition is on nvme.device itself. A virtual drive of Emu68 on
+   nvmevd.device has no TRIM.
+
+ o The block size of the partition in the RDB is the sector size of the
+   drive, and the partition ends within the first 2^32 sectors (2 TB
+   with sectors of 512 bytes).
+___
+
+@{b}USAGE@{ub}
+
+   pfstrim DEVICE/A,TEST/S
+
+DEVICE is the device name, with or without the colon. With TEST pfstrim
+lists the free blocks and sends nothing to the drive.
+
+Example: pfstrim DH1:
+
+What was in the free blocks is gone for good afterwards. A deleted file
+that is not in .DELDIR cannot be brought back, nor, after a quick
+format, the old files with "pfsdoctor UNFORMAT".
+___
+
+@{b}WHAT IT DOES@{ub}
+
+1. Without TEST it first checks that the partition is on nvme.device and
+   that nvme.device offers TRIM.
+
+2. It checks the partition as "pfsdoctor CHECK" does. The partition
+   cannot be used until pfstrim ends.
+
+3. Only when the check finds no error, it sends the free blocks of the
+   data area to the drive. Otherwise run "pfsdoctor REPAIR" first.
+
+4. It never trims the blocks of the files in .DELDIR, nor the reserved
+   area, where pfsdoctor finds older copies of blocks.
+
+CTRL-C stops the check, or the TRIM between two requests to the drive.
+___
+
+@{b}RETURN CODE@{ub}
+
+pfstrim returns 0 when it trimmed (or listed, with TEST), 5 when it says
+why it trimmed nothing or when it was stopped, and 20 when it could not
+run or the drive reported an error. The last line says the same in
+words.
+
+
+@{"Back" link Tools}
+@endnode
+
+@node setindexing "setindexing"
+
+SETINDEXING
+===========
+
+setindexing gives the drawers of a PFS3 volume an index. PFS3 then finds
+a name by reading a few blocks instead of the whole drawer.
+___
+
+@{b}DO YOU NEED IT?@{ub}
+
+It helps in drawers with thousands of files. On an emulated A1200,
+making 3000 files in one drawer took 40 seconds instead of 101, and
+finding 1000 of them 5 seconds instead of 26. Drawers with few files
+gain nothing, and copying or deleting a large tree of drawers can take
+up to a third longer. Leave these partitions without an index:
+
+ o The one the Amiga boots from. Older versions of PFS3, also those in a
+   ROM, do not mount a volume with an index. Should you have to go back
+   to one, the Amiga would not boot.
+
+ o One that you also use with an older version, for example a card for
+   two Amigas.
+
+Never use an older pfsdoctor on a partition with an index. It does not
+know it, and its REPAIR can destroy the volume.
+___
+
+@{b}USAGE@{ub}
+
+   setindexing VOLUME/A,ON/S,OFF/S,REINDEX/S
+
+Example: setindexing DH1: ON
+
+ o @{b}no option@{ub}: shows whether indexed directories are on
+
+ o @{b}ON@{ub}: switches them on and makes the index of every drawer larger than
+   one block
+
+ o @{b}OFF@{ub}: removes every index, so that older versions can read the volume
+   again
+
+ o @{b}REINDEX@{ub}: makes the index of each drawer that has none
+
+A drawer that a program is listing at that moment is reported and gets
+its index later with REINDEX. One that is too large for an index is
+reported too, and works as without one. When a drawer loses its index,
+PFS3 makes a new one on its own once the volume is idle. For a very
+large drawer only REINDEX does.
+
+Ctrl-C stops setindexing between two drawers. The volume stays usable,
+also after a reset, and setindexing prints the command that goes on.
+
+ON answers "disk full" when the volume has too little room for an index,
+as one of less than 512 KB.
+___
+
+@{b}THE TYPE OF THE VOLUME@{ub}
+
+With ON the type inside the volume becomes PFS\\3, with OFF it is PFS\\1
+or PFS\\2 again. The DosType in HDToolBox stays as it is. If an older
+version still does not mount the volume after OFF, run pfsdoctor with
+REPAIR on it.
+
+
+@{"Back" link Tools}
+@endnode
+
+@node setdeldir "setdeldir"
+
+SETDELDIR
+=========
+
+setdeldir changes how many deleted files a mounted PFS3 volume keeps in
+.DELDIR, from where you can copy them back. Without a size it shows the
+current one.
+
+   setdeldir DEVICE/A,DELDIRSIZE/N
+
+The size is 0 to 32 blocks, and each block holds 31 deleted files. A new
+volume has 2 blocks. 0 switches .DELDIR off.
+
+Making it smaller removes the deleted files in the blocks it drops. When
+the disk is full, it stops at the blocks it could add. The size cannot
+change while .DELDIR or a file in it is in use, for example open or the
+current directory of a Shell.
+
+Example: setdeldir DH0: 8
+
+
+@{"Back" link Tools}
+@endnode
+
+@node setfnsize "setfnsize"
+
+SETFNSIZE
+=========
+
+setfnsize allows longer file names on a mounted PFS3 volume. Without a
+value it shows the current limit.
+
+   setfnsize VOLUME/A,FILENAMESIZE/N
+
+A name can have one character less than the value. A new volume has 32,
+so names up to 31 characters. The most is 107. The limit cannot be made
+smaller again.
+
+Example: setfnsize DH0: 107
+
+
+@{"Back" link Tools}
+@endnode
+
+@node setlargefile "setlargefile"
+
+SETLARGEFILE
+============
+
+setlargefile lets a PFS3 volume hold files of 4 GB and more.
+___
+
+@{b}DO YOU NEED IT?@{ub}
+
+Only for files of 4 GB and more, such as disk images. Otherwise keep the
+normal pfs3aio, because the large-file version has these drawbacks:
+
+ o It cannot be switched off. After ENABLE the partition needs
+   pfs3aio-largefile for good. The normal pfs3aio does not mount it, and
+   an older handler such as 19.2 does not know the large sizes, so do
+   not mount it with one.
+
+ o Most Amiga programs do not show the right size of such a file. Only
+   programs that use the 64-bit DOS packets do.
+
+ o Names of deleted files in .DELDIR keep 15 characters instead of 17.
+
+ o The handler is about 3 KB larger and does a little more work for each
+   file access, as it counts with larger numbers.
+___
+
+@{b}USAGE@{ub}
+
+   setlargefile VOLUME/A,ENABLE/S
+
+Example: setlargefile DH1: ENABLE
+
+Without ENABLE it shows whether large files are on.
+
+It needs the large-file handler (pfs3aio-largefile). The normal one
+answers "Command not supported by this device".
+
+It also needs a PFS\\2 volume. A volume is PFS\\2 when it was formatted
+with blocks of 1024 bytes or more, or is larger than about 101 GiB. One
+with an index (setindexing) can be switched as well. Any other answers
+"Volume is not large file capable." and has to be formatted again, so
+copy its files away first.
+
+
+@{"Back" link Tools}
+@endnode
+
+@node Rescue "When the Amiga does not boot"
+
+WHEN THE AMIGA DOES NOT BOOT
+============================
+
+What to do when an Amiga with PFS3 partitions stops booting or a volume
+shows errors. Back up what can still be read before any repair.
+
+@{b}After a new handler was written with pfsupdate, the Amiga hangs at boot
+or shows a guru@{ub}
+   On a PC: "rdbrescue restore DISK" goes back to the earlier handler,
+   see below. An older version does not mount a partition with an index
+   (setindexing), and shows wrong sizes on one switched with
+   setlargefile. If the Amiga boots from such a one, first start it from
+   another disk with the new handler and run "setindexing DH0: OFF".
+
+@{b}The Amiga boots, but the new handler misbehaves@{ub}
+   On the Amiga: "pfsupdate L:pfs3aio19 DH0: DH1: FORCE" writes 19.2
+   back, see @{"Back to 19.2" link pfsupdate}
+
+@{b}The Amiga stops while it mounts a partition that it does not boot from@{ub}
+   On a PC: "rdbrescue nomount DISK DH1" and the Amiga boots without it.
+
+@{b}A requester about a volume, read or write errors, missing files, a power
+cut during a write@{ub}
+   On the Amiga: "pfsdoctor DH1: CHECK", then REPAIR after a backup.
+   Write nothing to the volume before that: it can overwrite what REPAIR
+   brings back. If the Amiga boots from it, start from another disk that
+   has pfsdoctor.
+
+@{b}rdbrescue reports a damaged RDB or partition list@{ub}
+   rdbrescue cannot repair it and changes nothing. Save an image of the
+   whole card first: a backup image written back takes every file back
+   to that backup.
+
+@{b}A repair with rdbrescue made it worse, or the PC lost power or the card
+was pulled out while it wrote@{ub}
+   On the same PC: "rdbrescue undo DISK" puts back the blocks the last
+   repair wrote.
+
+@{b}rdbrescue reports two active filesystems@{ub}
+   The RDB was changed by another program (HDToolBox, rdbtool): remove
+   one of them there. rdbrescue and pfsupdate change nothing.
+
+@{b}rdbrescue reports a read or write error, or cannot open the card@{ub}
+   Check the write protection switch of the card or its adapter and try
+   another reader. "rdbrescue list DISK" shows what is active.
+
+@{b}rdbrescue finds no disk with an Amiga RDB@{ub}
+   Start the Command Prompt as administrator. "rdbrescue list N" says
+   why disk N is not taken.
+
+@{b}rdbrescue reports no earlier one that loads@{ub}
+   There is nothing to go back to. "rdbrescue list DISK" shows the
+   versions in the RDB, "restore DISK N.M" takes one of them. pfs3aio
+   20.0 of 2023 has another form, and "restore" does not take it.
+___
+
+@{b}RDBRESCUE@{ub}
+
+rdbrescue is a Windows program. It shows and repairs the Rigid Disk
+Block (RDB) of an Amiga disk in the PC, a whole one or the Amiga
+partitions (MBR type 0x76) of a card. The RDB holds the partition list
+and the filesystem handlers the Amiga loads at boot. Each repair writes
+one block and reads it back. A disk without an Amiga RDB is never
+written.
+
+1. Put the card into the PC. If Windows offers to format or initialize a
+   disk, cancel.
+
+2. Start a Command Prompt as administrator and go to the folder of
+   rdbrescue.exe with "cd".
+
+3. rdbrescue lists the disks with an Amiga RDB: the partitions and the
+   filesystems in each RDB.
+
+4. "rdbrescue restore 2", where 2 is the disk number from the list,
+   makes the earlier filesystem active on each Amiga partition of the
+   card.
+
+5. After "done", eject the card in Windows and start the Amiga.
+
+The list, for example:
+
+   Disk 2 (31.9 GB)
+     Amiga partition from sector 2048, RDB in block 0
+       DH0    bootable, mounted at boot
+       PFS\\3   26.0    block 124   loads, active
+       PFS\\3   19.2    block 2     loads
+       Back to 19.2: rdbrescue restore 2
+
+ rdbrescue                      the disks with an Amiga RDB
+ rdbrescue list DISK
+ rdbrescue restore DISK [N.M]   back to the filesystem before, or to N.M
+ rdbrescue nomount DISK NAME    partition NAME (as DH1) not mounted at boot
+ rdbrescue mount DISK NAME      partition NAME mounted at boot again
+ rdbrescue undo DISK            puts back what the last repair wrote
+
+DISK is a disk number from the list or an image file (.img, .hdf); an
+image file needs no administrator.
+
+The list shows each filesystem as "loads" (whole, in the form every RDB
+loader reads), "other form" (whole, but not a single code hunk, which
+"restore" does not take) or DAMAGED (the Amiga hangs at boot while it is
+active). pfsupdate leaves every earlier handler in the RDB, so "restore"
+goes back, and "restore DISK 26.0" forward again. "nomount" on the
+partition the Amiga boots from ("bootable") leaves the card unbootable
+until "mount".
+
+Before each write rdbrescue saves the block in rdbrescue.undo next to
+rdbrescue.exe. "undo" puts back what the last "restore", "nomount" or
+"mount" wrote, also after a power cut during the write, but leaves a
+block that another program changed since.
+
+
+@{"Back" link Main}
+@endnode
+
+@node About "About"
+
+ABOUT
+=====
+
+@{b}pfs3aio 26.0@{ub}
+
+Professional File System 3 by Michiel Pelt. This product includes
+software developed by Michiel Pelt.
+
+pfs3aio by Toni Wilen, with changes by Stefan Reinauer, Jaroslav
+Pulchart, Christer Solskogen, Harry Sintonen and wawatok:
+https://github.com/tonioni/pfs3aio
+
+Revision '26 is based on Toni Wilen's sources of 29 December 2026
+(commit a656a58) and on pull request 65 for them by Jaroslav Pulchart,
+who also made the index of large drawers and the locks on parts of a
+file.
+
+Revision '26 by Jan Zahurancik / AmiKit
+AmiKit - Modern Retro Amiga Experience, https://amikit.amiga.sk
+
+pfs3aio is free software under Michiel Pelt's BSD licence, see the file
+LICENSE
+
+
+@{"Back" link Main}
+@endnode

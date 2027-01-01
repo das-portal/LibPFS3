@@ -6,9 +6,11 @@ LibPFS3 is a native C library and FUSE 3 driver for Amiga Professional File Syst
 
 This is a personal-use project shared as a starting point for the community. Forks, further development, independent testing and contributions are welcome. There is no promise of ongoing maintenance, support or a release schedule.
 
-> **Current beta: 0.19.0-dev1.** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
+> **Current development build: 0.20.0-dev1.** Experimental, not a stable release. Use a disposable image or an independently verified backup. Stop the emulator before any Linux access, including read-only browsing.
 
-[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/runs/52580273378) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
+[Download beta builds and view tests](https://github.com/das-portal/LibPFS3/actions/workflows/build.yml?query=branch%3Adev%2F0.20-pfs3aio26) · [DOpen companion file manager](https://github.com/das-portal/DOpen) · [Licence](LICENSE) · [Transactions](docs/TRANSACTIONS.md)
+
+The new default native handlers are AmiKit PFS3AIO Revision '26 (26.0), compiled from pinned source. Earlier supported handlers remain recognized for explicit selection; existing HDFs are not upgraded automatically. See [the qualification report](docs/PFS3AIO-26-QUALIFICATION.md) for exact test evidence and Amiga/real-hardware limitations.
 
 ## Installation
 
@@ -36,7 +38,7 @@ Only install the one matching package after its checksum passes. The package inc
 ### Build from source
 
 ```sh
-git clone --branch dev/0.19-indexed https://github.com/das-portal/LibPFS3.git
+git clone --branch dev/0.20-pfs3aio26 https://github.com/das-portal/LibPFS3.git
 cd LibPFS3
 sudo apt install git dpkg-dev build-essential pkgconf libfuse3-dev fuse3 python3 fonts-dejavu-core
 # Ubuntu 24.04 / elementary OS:

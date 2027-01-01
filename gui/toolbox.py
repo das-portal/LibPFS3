@@ -525,7 +525,7 @@ class Toolbox(QWidget):
         top.addWidget(rainbow)
         top.addWidget(label('AmiDisk Toolbox', 'bold'))
         top.addStretch()
-        top.addWidget(label('0.17.0 dev   •   Experimental', 'muted'))
+        top.addWidget(label('0.20.0 dev1   •   Experimental', 'muted'))
         bar = panel(layout, horizontal=True, margin=3)
         self.locked = []
         for title, fn in [('▣   Open HDF', self.choose), ('＋   New HDF', self.new),

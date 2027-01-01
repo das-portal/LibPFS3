@@ -30,12 +30,18 @@ MODE_LARGEFILE = 0x800
 MODE_STORED_GEOMETRY = 0x1000
 MODE_INDEXING = 0x2000
 HANDLERS = {
-    CLASSIC: ('pfs3aio', 'f7f914adbb3b753bd9a4ac234696d8477eb79740bc11e568e993a1a725bf4b34'),
-    LARGE_FILE: ('pfs3aio-largefile', 'cf43759ae1cd734eac8f333ca0783923a44130fdfd68eb373f7e8c8d1b8f65e3'),
+    CLASSIC: ('pfs3aio', '21bf76f79c064b8151d3ad3b99eb3c61c786b82af1915e8ead1fc395701fac93'),
+    LARGE_FILE: ('pfs3aio-largefile', 'c48fab8bcc8660c8789c2a96c025fd59295dea05a9fdba14bff55a552ee0ac6a'),
 }
 CUSTOM_HANDLER_PROFILES = {
+    # Previously qualified Toni Wilen handler builds (explicit selection only).
+    'f7f914adbb3b753bd9a4ac234696d8477eb79740bc11e568e993a1a725bf4b34': CLASSIC,
     '2c71cf212ef9d9420f9f33f67a1aaf3aa516e73c53b2fc17278c55c19f3765cd': CLASSIC,
+    'cf43759ae1cd734eac8f333ca0783923a44130fdfd68eb373f7e8c8d1b8f65e3': LARGE_FILE,
     '340dacc21d6ec5c7332e451b82398983c59ab2346767f6cfd96389a2daf3f689': LARGE_FILE,
+
+    '40700bf5750e876d978bdee9bfd95617d15327988b3b48f045bc64beb0270ed2': CLASSIC,
+    'aca5a941fb9d17b1649c1205cae1695feb2698f8165a10b9ac97a34ef3f20443': LARGE_FILE,
 }
 PROFILES = {CLASSIC: 'Classic PFS1', LARGE_FILE: 'Large-file PFS2 (experimental)',
             INDEXED: 'Indexed PFS3 (experimental)',

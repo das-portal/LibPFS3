@@ -1,110 +1,26 @@
-name: PFS3AIO 26 qualification (not a release)
+name: PFS3AIO 26 pinned development qualification
 on:
   push:
     branches: [dev/0.20-pfs3aio26]
   workflow_dispatch:
 permissions:
   contents: read
-env:
-  AMIKIT_SOURCE: b7e2dfeb80d4915ecd25318c75e659c7a300b83d
-  CROSS_IMAGE: stefanreinauer/amiga-gcc:gcc-v13.4
 jobs:
   candidate:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: AmiKit/pfs3aio
-          ref: b7e2dfeb80d4915ecd25318c75e659c7a300b83d
-          path: _upstream26
-          persist-credentials: false
-      - name: Pin source, compiler and check upstream regressions
+      - name: Stage the exact already-qualified committed bytes
         run: |
           set -euo pipefail
-          test "$(git -C _upstream26 rev-parse HEAD)" = "$AMIKIT_SOURCE"
-          mkdir -p qualification
-          docker pull "$CROSS_IMAGE"
-          docker image inspect --format '{{index .RepoDigests 0}}' "$CROSS_IMAGE" | tee qualification/compiler-image.txt
-          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/_upstream26:/src" -w /src/source "$(cat qualification/compiler-image.txt)" -ec '
-            /opt/amiga/bin/m68k-amigaos-gcc --version
-            make -j2 all
-            make -j2 largefile
-            make -j2 pfsdoctor
-            make -j2 -C tools all
-            make guide FULL_VERSION=26
-            python3 tools/hunk.py custom pfs3aio pfs3aio-custom
-            python3 tools/hunk.py custom pfs3aio-largefile pfs3aio-largefile-custom
-          ' | tee qualification/native-build.log
-          make -C _upstream26/source check | tee qualification/upstream-check.log
-      - name: Stage exact candidate bits, preserve explicit old-handler recognition
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib, re, shutil, os
-          upstream = Path('_upstream26')
-          src = upstream / 'source'
-          target = Path('gui/handlers')
-          hdf = Path('gui/hdf.py')
-          text = hdf.read_text()
-          names = ['pfs3aio', 'pfs3aio-custom', 'pfs3aio-largefile', 'pfs3aio-largefile-custom']
-          def digest(path):
-              return hashlib.sha256(path.read_bytes()).hexdigest()
-          old = {name: digest(target / name) for name in names}
-          assert len(set(old.values())) == 4
-          for name in names:
-              blob = (src / name).read_bytes()
-              assert blob[:4] == b'\x00\x00\x03\xf3' and len(blob) % 4 == 0
-              shutil.copyfile(src / name, target / name)
-          new = {name: digest(target / name) for name in names}
-          assert len(set(new.values())) == 4 and all(new[n] != old[n] for n in names)
-          for name in names:
-              assert text.count(old[name]) == 1, name
-              text = text.replace(old[name], new[name])
-          legacy = '\n    # Previously qualified Toni Wilen handler builds (explicit selection only).\n'
-          for name in names:
-              profile = 'LARGE_FILE' if 'largefile' in name else 'CLASSIC'
-              legacy += f"    '{old[name]}': {profile},\n"
-          marker = 'CUSTOM_HANDLER_PROFILES = {'
-          assert text.count(marker) == 1
-          text = text.replace(marker, marker + legacy)
-          hdf.write_text(text)
-          for guide in target.glob('*.guide'):
-              guide.unlink()
-          for name in ['pfsdoctor', 'pfstrim']:
-              shutil.copyfile(src/'pfsdoctor'/name, target/name)
-          for name in ['pfsformat','setdeldir','setfnsize','setindexing','setlargefile','pfsupdate']:
-              shutil.copyfile(src/'tools'/name, target/name)
-          shutil.copyfile(src/'docs'/'pfs3aio.guide', target/'pfs3aio.guide')
-          shutil.copyfile(upstream/'LICENSE', target/'LICENSE')
-          provenance = (
-              '# Qualification candidate: AmiKit PFS3AIO Revision 26\n\n'
-              'This product includes software developed by Michiel Pelt.\n\n'
-              f"Source: https://github.com/AmiKit/pfs3aio/tree/{os.environ['AMIKIT_SOURCE']}\n\n"
-              f"Compiler container: {Path('qualification/compiler-image.txt').read_text().strip()}\n\n"
-              'Built from pinned public source using upstream make targets; not the official release archive. '
-              'Normal/large-file handlers and checked custom wrappers are distinct. '
-              'These Amiga Hunk executables are not Linux programs. '
-              'Do not use on valuable data before successful qualification.\n'
-          )
-          (target/'PROVENANCE.md').write_text(provenance)
-          (target/'SHA256SUMS').write_text(''.join(
-              f'{digest(path)}  {path.name}\n' for path in sorted(target.iterdir())
-              if path.is_file() and path.name != 'SHA256SUMS'))
-          for name in names:
-              print(f'{name}: old {old[name]} new {new[name]}')
-          PY
-          (cd gui/handlers && sha256sum -c SHA256SUMS)
-          python3 -m py_compile gui/hdf.py
-          git diff --stat
           mkdir -p qualification/candidate
           cp -a gui/handlers qualification/candidate/
           cp gui/hdf.py qualification/candidate/hdf.py
-          (cd qualification/candidate && sha256sum hdf.py handlers/* > CANDIDATE-SHA256SUMS)
+          cp docs/revision26-candidate-sha256.txt qualification/candidate/CANDIDATE-SHA256SUMS
+          (cd qualification/candidate && sha256sum -c CANDIDATE-SHA256SUMS)
+          (cd gui/handlers && sha256sum -c SHA256SUMS)
+          python3 -m py_compile gui/hdf.py
       - uses: actions/upload-artifact@v4
         with:
           name: revision26-candidate-not-release
@@ -145,6 +61,11 @@ jobs:
         with:
           name: core-qualification-logs
           path: diagnostics-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-24.04-amd64-dev-only
+          path: dist/*+ubuntu24.04_amd64.deb
+          if-no-files-found: error
   torture:
     needs: candidate
     runs-on: ubuntu-24.04
@@ -212,13 +133,19 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: revision26-candidate-not-release
           path: qualification
       - run: |
           (cd qualification/candidate && sha256sum -c CANDIDATE-SHA256SUMS)
-          cp -a gui/handlers /tmp/old-handlers
+          mkdir /tmp/old-handlers
+          for name in pfs3aio pfs3aio-largefile; do
+            git show "8a962a02139ca3780bda4d2db6b9dde39301effe:gui/handlers/$name" > "/tmp/old-handlers/$name"
+          done
+          (cd /tmp/old-handlers && printf '%s\n' 'f7f914adbb3b753bd9a4ac234696d8477eb79740bc11e568e993a1a725bf4b34  pfs3aio' 'cf43759ae1cd734eac8f333ca0783923a44130fdfd68eb373f7e8c8d1b8f65e3  pfs3aio-largefile' | sha256sum -c)
           rm -r gui/handlers
           cp -a qualification/candidate/handlers gui/
           cp qualification/candidate/hdf.py gui/hdf.py
